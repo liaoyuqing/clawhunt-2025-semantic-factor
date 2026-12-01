@@ -1,8 +1,8 @@
 """Cosine similarity to factor score mapping.
 
 The two thresholds come from SemanticConfig (environment variables). The
-requirement is literal: cosine below low scores 0, cosine above high scores
-1, and the closed interval [low, high] is linear. The endpoints therefore
+requirement is literal: cosine at or below low scores 0, cosine at or above
+high scores 1, and the closed interval [low, high] is linear. The endpoints therefore
 take the linear branch and land on exactly 0 and 1. Scores are quantised to
 six decimals so that boundary values stay exact across platforms.
 """

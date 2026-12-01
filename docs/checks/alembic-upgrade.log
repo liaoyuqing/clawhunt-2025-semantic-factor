@@ -1,6 +1,4 @@
 INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
 INFO  [alembic.runtime.migration] Will assume transactional DDL.
-INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
-INFO  [alembic.runtime.migration] Will assume transactional DDL.
 INFO  [alembic.runtime.migration] Running upgrade  -> 0001_semantic_factor, Create the semantic factor tables.
 INFO  [alembic.runtime.migration] Running upgrade 0001_semantic_factor -> 0002_vector_nullable, Allow a cache row to exist before its vector is computed.

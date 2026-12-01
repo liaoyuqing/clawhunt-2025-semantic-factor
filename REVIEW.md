@@ -33,7 +33,7 @@ python -m alembic upgrade head
 python -m pytest -q
 ```
 
-预期末行：`96 passed, 1 warning in 123.53s`（干净 clone 约 2 分钟），退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
+预期末行：`101 passed, 1 warning in 159.27s`（干净 clone 约 2.7 分钟），退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
 核对 `docs/checks/pytest.log` 末行同口径。
 
 ## 4. 基准
@@ -42,7 +42,7 @@ python -m pytest -q
 python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
 ```
 
-预期：`candidates=500 results=500`、p50 约 125–145 ms、p95 约 155–185 ms、`result=PASS`，退出码 0。
+预期：`candidates=500 results=500`、p50 约 120–145 ms、p95 约 160–230 ms、`result=PASS`，退出码 0。
 允许机器负载导致的抖动，但 p95 必须低于 300 ms 且 passed=true；核对 `docs/checks/bench.log` 的机器信息。
 
 ## 5. 证据脚本
@@ -64,8 +64,8 @@ python -m tools.evidence_backfill
 | --- | --- | --- |
 | 1 映射两端与中点 | 通过：5 个断言点全中；0.30/0.85 明确走线性分支 | docs/checks/map-boundaries.log；tests/test_mapping.py |
 | 2 简介变更重算 | 通过：hash、computed_at、field_updated_at 三项均变化 | docs/checks/recompute.log；tests/test_events.py |
-| 3 证据三要素 | 通过：字段名只取两个合法值、UTC 更新时间、1–3 个整词共有关键词，无向量；无文本源给 reason | tests/test_evidence.py；docs/checks/pytest.log |
-| 4 500 候选 < 300 ms | 通过：p50=130.240、p95=161.279 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
+| 3 证据三要素 | 通过：字段名只取两个合法值、UTC 更新时间、1–3 个整词共有关键词，无向量；超长文本附 text_truncated/original_chars，二元组超限附 truncated_bigrams；无文本源给 reason | tests/test_evidence.py、tests/test_keywords.py；docs/checks/pytest.log |
+| 4 500 候选 < 300 ms | 通过：p50=131.780、p95=180.131 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
 
 ## 7. 卫生检查
 

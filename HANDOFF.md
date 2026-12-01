@@ -10,7 +10,7 @@
 | 证据（字段/更新时间/关键词） | app/semantic/scoring.py 的 Evidence | 完成 |
 | 迁移 | migrations/versions/0001_semantic_factor.py、0002_vector_nullable.py | 完成 |
 | HTTP 接口 | app/main.py | 完成 |
-| 测试 | tests/（96 条） | 全绿 |
+| 测试 | tests/（101 条） | 全绿 |
 | 基准 | app/semantic/bench.py + docs/checks/bench.log | PASS |
 | 证据日志 | docs/checks/*.log | 6 份齐 |
 
@@ -28,7 +28,7 @@
 
 - 入口/输入：`update_company_intro(session, company_id, intro, bus, now)` 发布 CompanyTextChanged，
   订阅者 `CompanyVectorRecomputeHandler` 调用 `recompute_company_vector`。
-- 操作：`python tools/evidence_recompute.py`。
+- 操作：`python -m tools.evidence_recompute`。
 - 预期与实测：初始 status=miss，computed_at=2026-11-01T09:00:00+00:00；改简介后 status=recomputed，
   hash 1f18bb6ae87ca514 -> 54d92afa083f7f2f，computed_at=2026-11-02T09:00:00+00:00，field_updated_at 为新时间戳；
   再次发布同一文本 status=unchanged 且网关调用次数不增（保持 2 次）。
@@ -36,21 +36,24 @@
 
 ### AC3 证据包含字段名、更新时间与共同关键词
 
-- 入口/输入：`Evidence.as_dict()` -> `{"field", "updated_at", "keywords"}`。
+- 入口/输入：`Evidence.as_dict()` -> `{"field", "updated_at", "keywords"}`；长文本被截断时额外含
+  `text_truncated=true`、`original_chars`，二元组超 20000 时额外含 `truncated_bigrams=true`。
 - 操作：`python -m pytest -q tests/test_evidence.py`。
 - 预期与实测：field 只取 company.intro 或 supply_item.description（能力卡一句话定位只拼进向量文本，
   不作为字段名）；updated_at 为 UTC ISO 时间；keywords 为 1–3 个非空字符串，且每个都同时出现在需求文本与
-  候选文本中；结果与证据均不含向量。
+  候选文本中；结果与证据均不含向量。关键词入口先做 NFKC 归一化，文本上限默认 4000 字符
+  （SEM_MAX_TEXT_CHARS，256–20000），二元组去重后最多 20000 个，超长输入不会拖垮服务。
 - 异常状态：候选向量为 NULL 时 score=0、cosine=0、evidence.reason=vector_missing，不抛异常；
   企业简介为空或供给描述为空时 score=0、reason=no_text_source。
-- 证据：docs/checks/pytest.log；单测 tests/test_evidence.py、tests/test_keywords.py。
+- 证据：docs/checks/pytest.log；单测 tests/test_evidence.py、tests/test_keywords.py（含 40 万字符、
+  emoji/零宽字符、二元组上限与正常短文本回归）。
 
 ### AC4 500 个候选的相似度计算本地 < 300 ms
 
 - 入口/输入：`python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3`。
 - 操作：写入 500 条虚构供给及缓存向量，预热 3 轮，计时 30 轮完整打分。
-- 预期与实测：candidates=500、results=500，p50=130.240 ms、p95=161.279 ms、min=116.186 ms、
-  max=171.746 ms，预算 300 ms，result=PASS，退出码 0。
+- 预期与实测：candidates=500、results=500，p50=131.780 ms、p95=180.131 ms、min=98.115 ms、
+  max=185.306 ms，预算 300 ms，result=PASS，退出码 0。
 - 证据：docs/checks/bench.log（含机器：i9-13900HX / 24 核 32 线程 / 31.7 GB，热缓存）；
   单测 tests/test_bench.py 断言 p50 与 p95 均低于 300 ms。
 
@@ -61,13 +64,14 @@
   命中只刷新 field_updated_at；:56 `company_text` 只接受非空简介，能力卡仅拼接文本；:32 `NoTextSourceError`
   刻意不继承 ValueError，调用方必须显式跳过。
 - 事件：app/semantic/events.py:67 `update_company_intro` 在同一事务内发布事件并重算。
-- 打分：app/semantic/scoring.py:114 `score_supply_candidates`，需求向量算一次，SQL 按余弦距离排序，
+- 打分：app/semantic/scoring.py:141 `score_supply_candidates`，需求向量算一次，SQL 按余弦距离排序，
   只读回事实列，不读回向量；:199 `score_company_candidates` 对无简介候选返回 no_text_source。
 - 补算：app/semantic/backfill.py:53 `plan_backfill` 标出 missing / stale（向量为 NULL 也标记 stale），
   并显式捕获 NoTextSourceError 计入 skipped_no_text；:86 `run_backfill` 返回 scanned / recomputed /
   skipped_stale / skipped_no_text / failed；:134 为 CLI，输出单行 JSON。
-- 关键词：app/semantic/keywords.py:52 `shared_keywords`，中文二元组 + 拉丁词（至少 2 字符），去停用词，
-  按整词求交集、计数降序、同分按词元字典序，取最多 3 个。
+- 关键词：app/semantic/keywords.py:143 `shared_keyword_evidence`，:184 `shared_keywords` 为其薄封装；
+  入口 :86 `tokenize_with_meta` 先 NFKC 归一化，:50 `MAX_TEXT_CHARS`（默认 4000）截断文本，:29 `MAX_BIGRAMS`
+  限制二元组；中文二元组 + 拉丁词（至少 2 字符），去停用词，按整词求交集、计数降序、同分按词元字典序，取最多 3 个。
 
 ## 自决事项
 
@@ -79,7 +83,9 @@
 5. 基准写入 1 条与需求完全相同的虚构条目，用于验证映射顶部（cosine 1.0 -> 1.0）与排序；
    其余条目为负载，随机桩向量使分数集中在低段，基准只用于时延，不用于语义质量结论。
 6. 500 条规模不加向量索引：顺序扫描已满足预算，避免过早引入索引维护成本。
-7. 补算失败策略：无简介企业计 skipped_no_text 并继续，单条其他异常计 failed 并继续，批量任务不因单条
+7. 关键词入口加输入边界而不改算法：NFKC 归一化，文本默认截断到 4000 字符（可配 256–20000），
+   二元组去重后最多 20000 个；截断只影响证据解释字段，映射、停用词与整词交集语义不变。
+8. 补算失败策略：无简介企业计 skipped_no_text 并继续，单条其他异常计 failed 并继续，批量任务不因单条
    候选失败而中断；整批无文本时 CLI 仍退出 0 并输出 recomputed=0，便于调度器按退出码判断任务本身是否执行成功。
 
 ## 未覆盖项与后续对接

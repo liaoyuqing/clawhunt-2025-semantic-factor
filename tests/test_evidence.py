@@ -228,3 +228,20 @@ def test_supply_item_without_a_description_is_skipped_without_a_text_source(
     evidence = result.as_dict()["evidence"]
     assert evidence["field"] == "supply_item.description"
     assert evidence["reason"] == "no_text_source"
+
+def test_long_candidate_text_marks_truncation_in_evidence(
+    session, gateway, config
+) -> None:
+    company = make_company(session)
+    description = "产业空间运营" * 1000
+    item = make_supply(session, company, title="长文本供给", description=description)
+    ensure_supply_vector(session, item.id, gateway, config, now=FIXED_TIME)
+    session.commit()
+    results = score_candidates(
+        session, DEMAND_TITLE, DEMAND_DESCRIPTION, gateway, config, kind="supply_item"
+    )
+    assert len(results) == 1
+    evidence = results[0].as_dict()["evidence"]
+    assert evidence["text_truncated"] is True
+    assert evidence["original_chars"] == len(description)
+    assert 0 <= len(evidence["keywords"]) <= 3

@@ -17,7 +17,7 @@
 app/semantic/          因子实现（映射、网关、缓存、事件、补算、打分、关键词、基准）
 app/main.py            FastAPI 入口（/healthz 与 /api/v1/match/semantic/score）
 migrations/            Alembic 迁移（版本 0001_semantic_factor、0002_vector_nullable）
-tests/                 pytest 用例（96 条）
+tests/                 pytest 用例（101 条）
 tools/                 三类证据脚本（映射边界、重算、补算）
 docs/checks/           实测日志（pytest、bench、alembic 与三类证据）
 ```
@@ -40,8 +40,10 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 | SEM_MODEL_VERSION | 否 | stub-sem-v1 | 模型版本，写入缓存行并参与缓存键 |
 | SEM_GATEWAY_URL | 否 | 空 | 模型网关基址；为空时使用确定性桩 |
 | SEM_GATEWAY_KEY | 否 | 空 | 模型网关密钥，仅环境变量 |
+| SEM_MAX_TEXT_CHARS | 否 | 4000 | 关键词抽取的文本上限，范围 256–20000，超长先截断 |
 
-阈值与维度在启动时校验：要求 0 <= low < high <= 1、8 <= dim <= 8192，非法配置直接报错。
+阈值与维度在启动时校验：要求 0 <= low < high <= 1、8 <= dim <= 8192，非法配置直接报错；
+SEM_MAX_TEXT_CHARS 要求 256–20000 的整数，非法值同样在导入时拒绝。
 
 ## 数据库迁移
 
@@ -63,10 +65,10 @@ python -m pytest -q
 ```
 
 测试库由 SEM_TEST_DATABASE_URL 指定，会话级夹具先删本单五张表（含 alembic_version）再升级到 head，
-每条用例前 TRUNCATE 重置数据。实测结果：**96 passed, 1 warning in 123.53s**，退出码 0，
+每条用例前 TRUNCATE 重置数据。实测结果：**101 passed, 1 warning in 159.27s**，退出码 0，
 日志 `docs/checks/pytest.log`。覆盖映射边界、网关宽度与错误、缓存命中/未命中/重算、事件重算、
 夜间补算、证据结构、pgvector 距离与统一字段、迁移、API、基准与复核队列；其中一条用例在 500 家
-企业中混入 1 家无简介企业，验证补算批处理不中断，因此整套耗时约 3 分钟。
+企业中混入 1 家无简介企业，验证补算批处理不中断；另有 40 万字符、emoji/零宽字符与 2 万二元组上限用例，因此整套耗时约 2.7 分钟。
 
 ## 基准
 
@@ -76,7 +78,7 @@ python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
 
 基准先写入 500 条虚构供给条目及其缓存向量（其中 1 条与需求文本完全相同），预热 3 轮后计时 30 轮，
 每轮走真实打分路径：需求向量化一次、单条 SQL 按余弦距离排序、再为返回的 500 条结果生成证据。
-实测 p50 = 130.240 ms、p95 = 161.279 ms、min = 116.186 ms、max = 171.746 ms，预算 300 ms，
+实测 p50 = 131.780 ms、p95 = 180.131 ms、min = 98.115 ms、max = 185.306 ms，预算 300 ms，
 结论 PASS，日志 `docs/checks/bench.log`（含机器信息与热缓存状态）。
 
 ## 证据脚本
@@ -115,7 +117,9 @@ python -m uvicorn app.main:app --port 8000   # 需要 SEM_DATABASE_URL
 - **证据**：字段名只取 company.intro 或 supply_item.description，字段更新时间、最多 3 个共同关键词
   （中文按字符二元组、拉丁词按连续字母数字切分，按整词求交集而非子串匹配，同分按词元字典序）。
   向量缺失时 score=0 且 reason=vector_missing；无文本源时 score=0 且 reason=no_text_source；
-  向量只存在于缓存表，不进入结果、证据或日志。
+  向量只存在于缓存表，不进入结果、证据或日志。关键词入口先做 NFKC 归一化，文本超过
+  SEM_MAX_TEXT_CHARS（默认 4000）时截断，二元组去重后最多保留 20000 个；发生截断时证据附加
+  text_truncated=true、original_chars 与 truncated_bigrams，正常短文本不附加这些字段。
 - **查询**：需求向量只算一次，候选排序在 PostgreSQL 内完成（ORDER BY 余弦距离），
   Python 只做映射与证据拼装，缓存表向量列不读回客户端。
 

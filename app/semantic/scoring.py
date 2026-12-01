@@ -25,7 +25,7 @@ from .cache import (
 )
 from .config import SemanticConfig
 from .gateway import EmbeddingGateway
-from .keywords import shared_keywords
+from .keywords import KeywordEvidence, shared_keyword_evidence
 from .mapping import similarity_to_score
 from .models import Company, CompanyTextVector, SupplyItem, SupplyTextVector
 
@@ -62,6 +62,9 @@ class Evidence:
     field_updated_at: datetime | None
     keywords: tuple[str, ...]
     reason: str | None = None
+    text_truncated: bool = False
+    original_chars: int | None = None
+    truncated_bigrams: bool = False
 
     def as_dict(self) -> dict:
         payload = {
@@ -75,7 +78,31 @@ class Evidence:
         }
         if self.reason is not None:
             payload["reason"] = self.reason
+        if self.text_truncated:
+            payload["text_truncated"] = True
+            payload["original_chars"] = self.original_chars
+        if self.truncated_bigrams:
+            payload["truncated_bigrams"] = True
         return payload
+
+
+def _evidence_from_keywords(
+    field_used: str,
+    field_updated_at: datetime | None,
+    extraction: KeywordEvidence,
+    reason: str | None = None,
+) -> Evidence:
+    return Evidence(
+        field_used=field_used,
+        field_updated_at=field_updated_at,
+        keywords=extraction.keywords,
+        reason=reason,
+        text_truncated=extraction.text_truncated,
+        original_chars=(
+            extraction.original_chars if extraction.text_truncated else None
+        ),
+        truncated_bigrams=extraction.truncated_bigrams,
+    )
 
 
 @dataclass(frozen=True)
@@ -162,7 +189,7 @@ def score_supply_candidates(
                 )
             )
             continue
-        keywords = shared_keywords(text, description)
+        keyword_evidence = shared_keyword_evidence(text, description)
         if raw_distance is None:
             results.append(
                 FactorResult(
@@ -170,10 +197,10 @@ def score_supply_candidates(
                     candidate_kind="supply_item",
                     cosine=0.0,
                     score=0.0,
-                    evidence=Evidence(
-                        field_used=SUPPLY_DESCRIPTION_FIELD,
-                        field_updated_at=field_updated_at,
-                        keywords=keywords,
+                    evidence=_evidence_from_keywords(
+                        SUPPLY_DESCRIPTION_FIELD,
+                        field_updated_at,
+                        keyword_evidence,
                         reason="vector_missing",
                     ),
                 )
@@ -186,10 +213,8 @@ def score_supply_candidates(
                 candidate_kind="supply_item",
                 cosine=cosine,
                 score=round(similarity_to_score(cosine, config.low, config.high), 6),
-                evidence=Evidence(
-                    field_used=SUPPLY_DESCRIPTION_FIELD,
-                    field_updated_at=field_updated_at,
-                    keywords=keywords,
+                evidence=_evidence_from_keywords(
+                    SUPPLY_DESCRIPTION_FIELD, field_updated_at, keyword_evidence
                 ),
             )
         )
@@ -245,7 +270,7 @@ def score_company_candidates(
             )
             continue
         source_text, _, _ = company_text(company)
-        keywords = shared_keywords(text, source_text)
+        keyword_evidence = shared_keyword_evidence(text, source_text)
         if raw_distance is None:
             results.append(
                 FactorResult(
@@ -253,10 +278,10 @@ def score_company_candidates(
                     candidate_kind="company",
                     cosine=0.0,
                     score=0.0,
-                    evidence=Evidence(
-                        field_used=COMPANY_INTRO_FIELD,
-                        field_updated_at=field_updated_at,
-                        keywords=keywords,
+                    evidence=_evidence_from_keywords(
+                        COMPANY_INTRO_FIELD,
+                        field_updated_at,
+                        keyword_evidence,
                         reason="vector_missing",
                     ),
                 )
@@ -269,10 +294,8 @@ def score_company_candidates(
                 candidate_kind="company",
                 cosine=cosine,
                 score=round(similarity_to_score(cosine, config.low, config.high), 6),
-                evidence=Evidence(
-                    field_used=COMPANY_INTRO_FIELD,
-                    field_updated_at=field_updated_at,
-                    keywords=keywords,
+                evidence=_evidence_from_keywords(
+                    COMPANY_INTRO_FIELD, field_updated_at, keyword_evidence
                 ),
             )
         )
@@ -330,17 +353,17 @@ def score_one_company(
             ),
         )
     source_text, _, _ = company_text(company)
-    keywords = shared_keywords(text, source_text)
+    keyword_evidence = shared_keyword_evidence(text, source_text)
     if row.embedding is None:
         return FactorResult(
             candidate_id=str(company.id),
             candidate_kind="company",
             cosine=0.0,
             score=0.0,
-            evidence=Evidence(
-                field_used=COMPANY_INTRO_FIELD,
-                field_updated_at=row.field_updated_at,
-                keywords=keywords,
+            evidence=_evidence_from_keywords(
+                COMPANY_INTRO_FIELD,
+                row.field_updated_at,
+                keyword_evidence,
                 reason="vector_missing",
             ),
         )
@@ -351,5 +374,7 @@ def score_one_company(
         candidate_kind="company",
         cosine=cosine,
         score=round(similarity_to_score(cosine, config.low, config.high), 6),
-        evidence=Evidence(COMPANY_INTRO_FIELD, row.field_updated_at, keywords),
+        evidence=_evidence_from_keywords(
+            COMPANY_INTRO_FIELD, row.field_updated_at, keyword_evidence
+        ),
     )
