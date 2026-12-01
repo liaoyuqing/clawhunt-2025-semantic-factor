@@ -6,6 +6,7 @@ import pytest
 
 from app.semantic.cache import ensure_company_vector, ensure_supply_vector
 from app.semantic.mapping import similarity_to_score
+from app.semantic.models import CompanyTextVector, SupplyTextVector
 from app.semantic.scoring import cosine_similarity, demand_text, score_candidates
 from conftest import FIXED_TIME, make_company, make_supply
 
@@ -139,3 +140,91 @@ def test_cosine_similarity_is_symmetric(session, gateway) -> None:
     left = gateway.embed(["产业空间运营"])[0]
     right = gateway.embed(["企业服务与资源对接"])[0]
     assert cosine_similarity(left, right) == pytest.approx(cosine_similarity(right, left))
+
+
+def test_null_supply_vector_scores_zero_with_a_reason(session, gateway, config) -> None:
+    _seed_supplies(session, gateway, config, count=1)
+    row = session.query(SupplyTextVector).one()
+    row.embedding = None
+    session.commit()
+    results = score_candidates(
+        session, DEMAND_TITLE, DEMAND_DESCRIPTION, gateway, config, kind="supply_item"
+    )
+    assert len(results) == 1
+    result = results[0]
+    assert result.cosine == 0.0
+    assert result.score == 0.0
+    evidence = result.as_dict()["evidence"]
+    assert evidence["field"] == "supply_item.description"
+    assert evidence["reason"] == "vector_missing"
+
+
+def test_null_company_vector_scores_zero_with_a_reason(session, gateway, config) -> None:
+    company = make_company(session, intro="产业空间运营与企业服务")
+    ensure_company_vector(session, company.id, gateway, config, now=FIXED_TIME)
+    session.commit()
+    row = session.query(CompanyTextVector).one()
+    row.embedding = None
+    session.commit()
+    results = score_candidates(
+        session, DEMAND_TITLE, DEMAND_DESCRIPTION, gateway, config, kind="company"
+    )
+    assert len(results) == 1
+    assert results[0].score == 0.0
+    assert results[0].as_dict()["evidence"]["reason"] == "vector_missing"
+
+
+def test_capability_only_company_is_skipped_without_a_text_source(
+    session, gateway, config
+) -> None:
+    company = make_company(session, intro="", capability_line="产业空间运营与企业服务")
+    session.add(
+        CompanyTextVector(
+            company_id=company.id,
+            text_hash="0" * 64,
+            field_used="company.intro",
+            field_updated_at=FIXED_TIME,
+            computed_at=FIXED_TIME,
+            model_version=config.model_version,
+            embedding=gateway.embed(["产业空间运营"])[0],
+        )
+    )
+    session.commit()
+    results = score_candidates(
+        session, DEMAND_TITLE, DEMAND_DESCRIPTION, gateway, config, kind="company"
+    )
+    assert len(results) == 1
+    result = results[0]
+    assert result.score == 0.0
+    evidence = result.as_dict()["evidence"]
+    assert evidence["field"] == "company.intro"
+    assert evidence["keywords"] == []
+    assert evidence["reason"] == "no_text_source"
+
+
+def test_supply_item_without_a_description_is_skipped_without_a_text_source(
+    session, gateway, config
+) -> None:
+    company = make_company(session)
+    item = make_supply(session, company, title="产业空间招商", description="")
+    session.add(
+        SupplyTextVector(
+            supply_item_id=item.id,
+            text_hash="0" * 64,
+            field_used="supply_item.description",
+            field_updated_at=FIXED_TIME,
+            computed_at=FIXED_TIME,
+            model_version=config.model_version,
+            embedding=gateway.embed(["产业空间运营"])[0],
+        )
+    )
+    session.commit()
+    results = score_candidates(
+        session, DEMAND_TITLE, DEMAND_DESCRIPTION, gateway, config, kind="supply_item"
+    )
+    assert len(results) == 1
+    result = results[0]
+    assert result.score == 0.0
+    evidence = result.as_dict()["evidence"]
+    assert evidence["field"] == "supply_item.description"
+    assert evidence["reason"] == "no_text_source"

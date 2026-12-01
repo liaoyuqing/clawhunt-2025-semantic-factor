@@ -18,7 +18,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .cache import (
-    COMPANY_CAPABILITY_FIELD,
     COMPANY_INTRO_FIELD,
     SUPPLY_DESCRIPTION_FIELD,
     SemanticDimensionError,
@@ -60,15 +59,23 @@ def _as_utc(value: datetime) -> datetime:
 @dataclass(frozen=True)
 class Evidence:
     field_used: str
-    field_updated_at: datetime
+    field_updated_at: datetime | None
     keywords: tuple[str, ...]
+    reason: str | None = None
 
     def as_dict(self) -> dict:
-        return {
+        payload = {
             "field": self.field_used,
-            "updated_at": _as_utc(self.field_updated_at).isoformat(),
+            "updated_at": (
+                _as_utc(self.field_updated_at).isoformat()
+                if self.field_updated_at is not None
+                else None
+            ),
             "keywords": list(self.keywords),
         }
+        if self.reason is not None:
+            payload["reason"] = self.reason
+        return payload
 
 
 @dataclass(frozen=True)
@@ -84,7 +91,7 @@ class FactorResult:
             "candidate_id": self.candidate_id,
             "candidate_kind": self.candidate_kind,
             "cosine": round(self.cosine, 6),
-            "score": self.score,
+            "score": round(self.score, 6),
             "evidence": self.evidence.as_dict(),
         }
 
@@ -122,7 +129,6 @@ def score_supply_candidates(
         select(
             SupplyItem.id,
             SupplyItem.description,
-            SupplyTextVector.field_used,
             SupplyTextVector.field_updated_at,
             distance.label("distance"),
         )
@@ -137,22 +143,54 @@ def score_supply_candidates(
     results: list[FactorResult] = []
     # Only the fact columns are read back: the stored vector never leaves
     # PostgreSQL, which keeps the payload small and the evidence vector-free.
-    for item_id, description, field_used, field_updated_at, raw_distance in (
+    for item_id, description, field_updated_at, raw_distance in (
         session.execute(statement).all()
     ):
+        if not description or not description.strip():
+            results.append(
+                FactorResult(
+                    candidate_id=str(item_id),
+                    candidate_kind="supply_item",
+                    cosine=0.0,
+                    score=0.0,
+                    evidence=Evidence(
+                        field_used=SUPPLY_DESCRIPTION_FIELD,
+                        field_updated_at=field_updated_at,
+                        keywords=(),
+                        reason="no_text_source",
+                    ),
+                )
+            )
+            continue
+        keywords = shared_keywords(text, description)
+        if raw_distance is None:
+            results.append(
+                FactorResult(
+                    candidate_id=str(item_id),
+                    candidate_kind="supply_item",
+                    cosine=0.0,
+                    score=0.0,
+                    evidence=Evidence(
+                        field_used=SUPPLY_DESCRIPTION_FIELD,
+                        field_updated_at=field_updated_at,
+                        keywords=keywords,
+                        reason="vector_missing",
+                    ),
+                )
+            )
+            continue
         cosine = max(-1.0, min(1.0, 1.0 - float(raw_distance)))
-        evidence = Evidence(
-            field_used=field_used or SUPPLY_DESCRIPTION_FIELD,
-            field_updated_at=field_updated_at,
-            keywords=shared_keywords(text, description),
-        )
         results.append(
             FactorResult(
                 candidate_id=str(item_id),
                 candidate_kind="supply_item",
                 cosine=cosine,
-                score=similarity_to_score(cosine, config.low, config.high),
-                evidence=evidence,
+                score=round(similarity_to_score(cosine, config.low, config.high), 6),
+                evidence=Evidence(
+                    field_used=SUPPLY_DESCRIPTION_FIELD,
+                    field_updated_at=field_updated_at,
+                    keywords=keywords,
+                ),
             )
         )
     return results
@@ -175,7 +213,6 @@ def score_company_candidates(
     statement = (
         select(
             Company,
-            CompanyTextVector.field_used,
             CompanyTextVector.field_updated_at,
             distance.label("distance"),
         )
@@ -188,23 +225,55 @@ def score_company_candidates(
         .limit(limit)
     )
     results: list[FactorResult] = []
-    for company, field_used, field_updated_at, raw_distance in (
+    for company, field_updated_at, raw_distance in (
         session.execute(statement).all()
     ):
-        cosine = max(-1.0, min(1.0, 1.0 - float(raw_distance)))
+        if not (company.intro or "").strip():
+            results.append(
+                FactorResult(
+                    candidate_id=str(company.id),
+                    candidate_kind="company",
+                    cosine=0.0,
+                    score=0.0,
+                    evidence=Evidence(
+                        field_used=COMPANY_INTRO_FIELD,
+                        field_updated_at=field_updated_at,
+                        keywords=(),
+                        reason="no_text_source",
+                    ),
+                )
+            )
+            continue
         source_text, _, _ = company_text(company)
-        evidence = Evidence(
-            field_used=field_used or COMPANY_INTRO_FIELD,
-            field_updated_at=field_updated_at,
-            keywords=shared_keywords(text, source_text),
-        )
+        keywords = shared_keywords(text, source_text)
+        if raw_distance is None:
+            results.append(
+                FactorResult(
+                    candidate_id=str(company.id),
+                    candidate_kind="company",
+                    cosine=0.0,
+                    score=0.0,
+                    evidence=Evidence(
+                        field_used=COMPANY_INTRO_FIELD,
+                        field_updated_at=field_updated_at,
+                        keywords=keywords,
+                        reason="vector_missing",
+                    ),
+                )
+            )
+            continue
+        cosine = max(-1.0, min(1.0, 1.0 - float(raw_distance)))
         results.append(
             FactorResult(
                 candidate_id=str(company.id),
                 candidate_kind="company",
                 cosine=cosine,
-                score=similarity_to_score(cosine, config.low, config.high),
-                evidence=evidence,
+                score=round(similarity_to_score(cosine, config.low, config.high), 6),
+                evidence=Evidence(
+                    field_used=COMPANY_INTRO_FIELD,
+                    field_updated_at=field_updated_at,
+                    keywords=keywords,
+                ),
             )
         )
     return results
@@ -245,13 +314,42 @@ def score_one_company(
     if row is None:
         raise LookupError(f"company {company_id} has no cached vector")
     text = demand_text(title, description)
-    query = _query_vector(gateway, config, text)
-    cosine = cosine_similarity(query, row.embedding)
+    if not text:
+        raise ValueError("demand title and description are both empty")
+    if not (company.intro or "").strip():
+        return FactorResult(
+            candidate_id=str(company.id),
+            candidate_kind="company",
+            cosine=0.0,
+            score=0.0,
+            evidence=Evidence(
+                field_used=COMPANY_INTRO_FIELD,
+                field_updated_at=company.intro_updated_at,
+                keywords=(),
+                reason="no_text_source",
+            ),
+        )
     source_text, _, _ = company_text(company)
+    keywords = shared_keywords(text, source_text)
+    if row.embedding is None:
+        return FactorResult(
+            candidate_id=str(company.id),
+            candidate_kind="company",
+            cosine=0.0,
+            score=0.0,
+            evidence=Evidence(
+                field_used=COMPANY_INTRO_FIELD,
+                field_updated_at=row.field_updated_at,
+                keywords=keywords,
+                reason="vector_missing",
+            ),
+        )
+    query = _query_vector(gateway, config, text)
+    cosine = max(-1.0, min(1.0, cosine_similarity(query, row.embedding)))
     return FactorResult(
         candidate_id=str(company.id),
         candidate_kind="company",
         cosine=cosine,
-        score=similarity_to_score(cosine, config.low, config.high),
-        evidence=Evidence(row.field_used, row.field_updated_at, shared_keywords(text, source_text)),
+        score=round(similarity_to_score(cosine, config.low, config.high), 6),
+        evidence=Evidence(COMPANY_INTRO_FIELD, row.field_updated_at, keywords),
     )

@@ -8,9 +8,9 @@
 | 向量网关（S5-GW 对接点 + 确定性桩） | app/semantic/gateway.py | 完成 |
 | 向量缓存与重算任务 | app/semantic/cache.py、events.py、backfill.py | 完成 |
 | 证据（字段/更新时间/关键词） | app/semantic/scoring.py 的 Evidence | 完成 |
-| 迁移 | migrations/versions/0001_semantic_factor.py | 完成 |
+| 迁移 | migrations/versions/0001_semantic_factor.py、0002_vector_nullable.py | 完成 |
 | HTTP 接口 | app/main.py | 完成 |
-| 测试 | tests/（87 条） | 全绿 |
+| 测试 | tests/（92 条） | 全绿 |
 | 基准 | app/semantic/bench.py + docs/checks/bench.log | PASS |
 | 证据日志 | docs/checks/*.log | 6 份齐 |
 
@@ -38,37 +38,41 @@
 
 - 入口/输入：`Evidence.as_dict()` -> `{"field", "updated_at", "keywords"}`。
 - 操作：`python -m pytest -q tests/test_evidence.py`。
-- 预期与实测：field 为 company.intro 或 supply_item.description；updated_at 为 UTC ISO 时间；
-  keywords 为 1–3 个非空字符串，且每个都同时出现在需求文本与候选文本中；结果与证据均不含向量。
+- 预期与实测：field 只取 company.intro 或 supply_item.description（能力卡一句话定位只拼进向量文本，
+  不作为字段名）；updated_at 为 UTC ISO 时间；keywords 为 1–3 个非空字符串，且每个都同时出现在需求文本与
+  候选文本中；结果与证据均不含向量。
+- 异常状态：候选向量为 NULL 时 score=0、cosine=0、evidence.reason=vector_missing，不抛异常；
+  企业简介为空或供给描述为空时 score=0、reason=no_text_source。
 - 证据：docs/checks/pytest.log；单测 tests/test_evidence.py、tests/test_keywords.py。
 
 ### AC4 500 个候选的相似度计算本地 < 300 ms
 
 - 入口/输入：`python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3`。
 - 操作：写入 500 条虚构供给及缓存向量，预热 3 轮，计时 30 轮完整打分。
-- 预期与实测：candidates=500、results=500，p50=124.568 ms、p95=145.064 ms、min=91.122 ms、
-  max=166.135 ms，预算 300 ms，result=PASS，退出码 0。
+- 预期与实测：candidates=500、results=500，p50=134.903 ms、p95=172.565 ms、min=121.924 ms、
+  max=172.667 ms，预算 300 ms，result=PASS，退出码 0。
 - 证据：docs/checks/bench.log（含机器：i9-13900HX / 24 核 32 线程 / 31.7 GB，热缓存）；
   单测 tests/test_bench.py 断言 p50 与 p95 均低于 300 ms。
 
 ## 关键实现位置
 
 - 映射：app/semantic/mapping.py:17 `similarity_to_score`，闭区间端点，线性段保留 6 位。
-- 缓存：app/semantic/cache.py:110 `ensure_company_vector`，键为 text_hash + field_used + model_version；
-  命中只刷新 field_updated_at。
+- 缓存：app/semantic/cache.py:107 `ensure_company_vector`，键为 text_hash + field_used + model_version；
+  命中只刷新 field_updated_at；:51 `company_text` 只接受非空简介，能力卡仅拼接文本。
 - 事件：app/semantic/events.py:67 `update_company_intro` 在同一事务内发布事件并重算。
-- 打分：app/semantic/scoring.py:107 `score_supply_candidates`，需求向量算一次，SQL 按余弦距离排序，
-  只读回事实列，不读回向量。
-- 补算：app/semantic/backfill.py:39 `plan_backfill` 标出 missing / stale；:66 `run_backfill` 返回计数；
-  :104 为 CLI。
-- 关键词：app/semantic/keywords.py:45 `shared_keywords`，中文二元组 + 拉丁词，去停用词，取最多 3 个。
+- 打分：app/semantic/scoring.py:114 `score_supply_candidates`，需求向量算一次，SQL 按余弦距离排序，
+  只读回事实列，不读回向量；:199 `score_company_candidates` 对无简介候选返回 no_text_source。
+- 补算：app/semantic/backfill.py:39 `plan_backfill` 标出 missing / stale（向量为 NULL 也标记 stale）；
+  :70 `run_backfill` 返回计数；:104 为 CLI。
+- 关键词：app/semantic/keywords.py:52 `shared_keywords`，中文二元组 + 拉丁词（至少 2 字符），去停用词，
+  按整词求交集、计数降序、同分按词元字典序，取最多 3 个。
 
 ## 自决事项
 
 1. 映射两端取闭区间：cos <= low 记 0、cos >= high 记 1，中点 0.575 恰为 0.5；正文与 README 均写明。
 2. 单轨测试：只连一套测试库（SEM_TEST_DATABASE_URL），会话级重建本单表，不用内存库模拟 pgvector。
-3. 关键词不用 jieba：中文按字符二元组 + 拉丁词切分，纯标准库实现，避免引入重依赖，重叠排序按
-   「双方出现次数之和、词长、首次出现位置」稳定排序。
+3. 关键词不用 jieba：中文按字符二元组 + 拉丁词切分，纯标准库实现，避免引入重依赖；只做整词交集，
+   重叠排序按「双方出现次数之和、词元字典序」确定，避免子串误命中与顺序抖动。
 4. 基准返回全部 500 条并逐条生成证据，取真实最坏路径；热缓存、预热 3 轮后计时，p50/p95 同时报告。
 5. 基准写入 1 条与需求完全相同的虚构条目，用于验证映射顶部（cosine 1.0 -> 1.0）与排序；
    其余条目为负载，随机桩向量使分数集中在低段，基准只用于时延，不用于语义质量结论。

@@ -105,7 +105,9 @@ class CompanyTextVector(AuditMixin, Base):
         DateTime(timezone=True), nullable=False
     )
     model_version: Mapped[str] = mapped_column(String(64), nullable=False)
-    embedding: Mapped[list[float]] = mapped_column(Vector(VECTOR_DIM), nullable=False)
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(VECTOR_DIM), nullable=True
+    )
 
 
 class SupplyTextVector(AuditMixin, Base):
@@ -125,4 +127,6 @@ class SupplyTextVector(AuditMixin, Base):
         DateTime(timezone=True), nullable=False
     )
     model_version: Mapped[str] = mapped_column(String(64), nullable=False)
-    embedding: Mapped[list[float]] = mapped_column(Vector(VECTOR_DIM), nullable=False)
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(VECTOR_DIM), nullable=True
+    )

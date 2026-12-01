@@ -24,7 +24,7 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 python -m alembic upgrade head
 ```
 
-预期：含 `Running upgrade  -> 0001_semantic_factor`，退出码 0；
+预期：含 `Running upgrade  -> 0001_semantic_factor` 与 `0001_semantic_factor -> 0002_vector_nullable`，退出码 0；
 核对 `docs/checks/alembic-upgrade.log` 与本机输出一致。
 
 ## 3. 测试
@@ -33,7 +33,7 @@ python -m alembic upgrade head
 python -m pytest -q
 ```
 
-预期末行：`87 passed, 1 warning in <时间>s`，退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
+预期末行：`92 passed, 1 warning in <时间>s`，退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
 核对 `docs/checks/pytest.log` 末行同口径。
 
 ## 4. 基准
@@ -42,7 +42,7 @@ python -m pytest -q
 python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
 ```
 
-预期：`candidates=500 results=500`、p50 约 120–130 ms、p95 约 140–160 ms、`result=PASS`，退出码 0。
+预期：`candidates=500 results=500`、p50 约 130–140 ms、p95 约 160–185 ms、`result=PASS`，退出码 0。
 允许机器负载导致的抖动，但 p95 必须低于 300 ms 且 passed=true；核对 `docs/checks/bench.log` 的机器信息。
 
 ## 5. 证据脚本
@@ -63,8 +63,8 @@ python tools/evidence_backfill.py
 | --- | --- | --- |
 | 1 映射两端与中点 | 通过：5 个断言点全中，闭区间写明 | docs/checks/map-boundaries.log；tests/test_mapping.py |
 | 2 简介变更重算 | 通过：hash、computed_at、field_updated_at 三项均变化 | docs/checks/recompute.log；tests/test_events.py |
-| 3 证据三要素 | 通过：字段名、UTC 更新时间、1–3 个双方共有关键词，无向量 | tests/test_evidence.py；docs/checks/pytest.log |
-| 4 500 候选 < 300 ms | 通过：p50=124.568、p95=145.064 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
+| 3 证据三要素 | 通过：字段名只取两个合法值、UTC 更新时间、1–3 个整词共有关键词，无向量；无文本源给 reason | tests/test_evidence.py；docs/checks/pytest.log |
+| 4 500 候选 < 300 ms | 通过：p50=134.903、p95=172.565 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
 
 ## 7. 卫生检查
 

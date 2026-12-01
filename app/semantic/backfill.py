@@ -56,7 +56,11 @@ def plan_backfill(session: Session, model_version: str | None = None) -> list[Ba
         row = rows.get(company.id)
         if row is None:
             planned.append(BackfillItem(company.id, "missing"))
-        elif row.text_hash != text_hash(text) or row.field_used != field_used:
+        elif (
+            row.text_hash != text_hash(text)
+            or row.field_used != field_used
+            or row.embedding is None
+        ):
             planned.append(BackfillItem(company.id, "stale"))
         elif model_version is not None and row.model_version != model_version:
             planned.append(BackfillItem(company.id, "stale"))

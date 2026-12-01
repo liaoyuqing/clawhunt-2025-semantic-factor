@@ -47,5 +47,11 @@ def test_stopwords_do_not_become_keywords() -> None:
     assert shared_keywords("the and of", "the and of") == ()
 
 
+def test_tokens_are_matched_whole_never_as_substrings() -> None:
+    assert shared_keywords("cat", "category") == ()
+    assert shared_keywords("AI", "said") == ()
+    assert shared_keywords("ai semantic", "semantic ai") == ("ai", "semantic")
+
+
 def test_single_character_chinese_run_stays_a_unigram() -> None:
     assert tokenize("园") == ["园"]

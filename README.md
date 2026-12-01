@@ -16,8 +16,8 @@
 ```
 app/semantic/          因子实现（映射、网关、缓存、事件、补算、打分、关键词、基准）
 app/main.py            FastAPI 入口（/healthz 与 /api/v1/match/semantic/score）
-migrations/            Alembic 迁移（版本 0001_semantic_factor）
-tests/                 pytest 用例（87 条）
+migrations/            Alembic 迁移（版本 0001_semantic_factor、0002_vector_nullable）
+tests/                 pytest 用例（92 条）
 tools/                 三类证据脚本（映射边界、重算、补算）
 docs/checks/           实测日志（pytest、bench、alembic 与三类证据）
 ```
@@ -49,7 +49,9 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 python -m alembic upgrade head
 ```
 
-预期输出含 `Running upgrade  -> 0001_semantic_factor`，退出码 0；实测日志 `docs/checks/alembic-upgrade.log`。
+预期输出含 `Running upgrade  -> 0001_semantic_factor` 与 `0001_semantic_factor -> 0002_vector_nullable`，
+退出码 0；实测日志 `docs/checks/alembic-upgrade.log`。0002 允许缓存行的向量列为 NULL（计算前或计算失败的
+真实状态），打分把该状态报为 vector_missing 而不是崩溃。
 迁移创建 companies、supply_items、company_text_vectors、supply_text_vectors 四张表，每张表都带
 id、org_id、site_id、created_at、created_by、updated_at、deleted_at 七个统一字段，缓存表对候选 id
 建唯一约束，向量列宽由 SEM_VECTOR_DIM 决定。
@@ -61,7 +63,7 @@ python -m pytest -q
 ```
 
 测试库由 SEM_TEST_DATABASE_URL 指定，会话级夹具先删本单五张表（含 alembic_version）再升级到 head，
-每条用例前 TRUNCATE 重置数据。实测结果：**87 passed, 1 warning in 73.77s**，退出码 0，
+每条用例前 TRUNCATE 重置数据。实测结果：**92 passed, 1 warning in 70.88s**，退出码 0，
 日志 `docs/checks/pytest.log`。覆盖映射边界、网关宽度与错误、缓存命中/未命中/重算、事件重算、
 夜间补算、证据结构、pgvector 距离与统一字段、迁移、API、基准与复核队列。
 
@@ -73,7 +75,7 @@ python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
 
 基准先写入 500 条虚构供给条目及其缓存向量（其中 1 条与需求文本完全相同），预热 3 轮后计时 30 轮，
 每轮走真实打分路径：需求向量化一次、单条 SQL 按余弦距离排序、再为返回的 500 条结果生成证据。
-实测 p50 = 124.568 ms、p95 = 145.064 ms、min = 91.122 ms、max = 166.135 ms，预算 300 ms，
+实测 p50 = 134.903 ms、p95 = 172.565 ms、min = 121.924 ms、max = 172.667 ms，预算 300 ms，
 结论 PASS，日志 `docs/checks/bench.log`（含机器信息与热缓存状态）。
 
 ## 证据脚本
@@ -100,12 +102,15 @@ python -m uvicorn app.main:app --port 8000   # 需要 SEM_DATABASE_URL
 - **映射**：余弦 <= 0.30 记 0，>= 0.85 记 1，中间按 (cos - low) / (high - low) 线性映射并保留 6 位；
   两端为闭区间，阈值可由 SEM_SIM_LOW / SEM_SIM_HIGH 或构造参数覆盖。
 - **缓存**：缓存键为文本哈希、所用字段与模型版本三者；命中只刷新字段更新时间，不调用网关；
-  文本或字段变化才重新向量化。企业文本优先取简介，缺失时退回能力卡一句话定位。
+  文本或字段变化才重新向量化。企业文本由简介构成，能力卡一句话定位只拼进向量文本，不作为字段名；
+  简介为空则不产出该候选（reason=no_text_source），供给条目必须有描述。
 - **事件重算**：CRM 修改企业简介时发布 CompanyTextChanged，订阅者在同一事务内重算缓存；
   文本未变则返回 unchanged 且不调用网关。
 - **夜间补算**：plan_backfill 对比文本哈希、字段与模型版本，标出 missing / stale；
   run_backfill 只处理计划内候选并返回 scanned / planned / computed / failed 计数；健康语料重复运行不做任何网关调用。
-- **证据**：字段名、字段更新时间、最多 3 个共同关键词（中文按字符二元组、拉丁词按连续字母数字切分），
+- **证据**：字段名只取 company.intro 或 supply_item.description，字段更新时间、最多 3 个共同关键词
+  （中文按字符二元组、拉丁词按连续字母数字切分，按整词求交集而非子串匹配，同分按词元字典序）。
+  向量缺失时 score=0 且 reason=vector_missing；无文本源时 score=0 且 reason=no_text_source；
   向量只存在于缓存表，不进入结果、证据或日志。
 - **查询**：需求向量只算一次，候选排序在 PostgreSQL 内完成（ORDER BY 余弦距离），
   Python 只做映射与证据拼装，缓存表向量列不读回客户端。

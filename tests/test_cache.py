@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app.semantic.cache import (
+    NoTextSourceError,
     SemanticDimensionError,
     company_text,
     ensure_company_vector,
@@ -69,14 +70,11 @@ def test_hit_refreshes_the_field_timestamp_without_embedding(session, gateway, c
     assert len(gateway.calls) == 1
 
 
-def test_capability_only_company_uses_the_capability_field(session, gateway, config) -> None:
+def test_capability_only_company_is_not_a_text_source(session, gateway, config) -> None:
     company = make_company(session, intro="", capability_line="产业空间运营与企业服务")
-    result = ensure_company_vector(session, company.id, gateway, config, now=FIXED_TIME)
-    assert result.status == "miss"
-    assert result.row.field_used == "company.capability_line"
-    text, field, _ = company_text(company)
-    assert field == "company.capability_line"
-    assert "产业空间运营" in text and "企业服务" in text
+    with pytest.raises(NoTextSourceError, match="has no intro"):
+        ensure_company_vector(session, company.id, gateway, config, now=FIXED_TIME)
+    assert session.query(CompanyTextVector).count() == 0
 
 
 def test_company_with_both_fields_uses_the_latest_stamp(session, gateway, config) -> None:
@@ -107,16 +105,17 @@ def test_supply_item_cache_uses_the_description(session, gateway, config) -> Non
     assert len(gateway.calls) == 1
 
 
-def test_supply_item_falls_back_to_the_title(session, gateway, config) -> None:
+def test_supply_item_without_a_description_has_no_text_source(session, gateway, config) -> None:
     company = make_company(session)
     item = make_supply(session, company, title="产业空间招商", description="")
-    result = ensure_supply_vector(session, item.id, gateway, config, now=FIXED_TIME)
-    assert result.row.field_used == "supply_item.title"
+    with pytest.raises(NoTextSourceError, match="has no description"):
+        ensure_supply_vector(session, item.id, gateway, config, now=FIXED_TIME)
+    assert session.query(SupplyTextVector).count() == 0
 
 
 def test_a_company_without_text_raises(session, gateway, config) -> None:
     company = make_company(session, intro="", capability_line="")
-    with pytest.raises(ValueError, match="neither intro nor capability"):
+    with pytest.raises(NoTextSourceError, match="has no intro"):
         ensure_company_vector(session, company.id, gateway, config)
 
 

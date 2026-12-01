@@ -26,9 +26,11 @@ from .models import (
 )
 
 COMPANY_INTRO_FIELD = "company.intro"
-COMPANY_CAPABILITY_FIELD = "company.capability_line"
 SUPPLY_DESCRIPTION_FIELD = "supply_item.description"
-SUPPLY_TITLE_FIELD = "supply_item.title"
+
+
+class NoTextSourceError(ValueError):
+    """The candidate has no usable source text for this factor."""
 
 
 class SemanticDimensionError(ValueError):
@@ -48,32 +50,27 @@ def text_hash(text: str) -> str:
 
 def company_text(company: Company) -> tuple[str, str, datetime]:
     """Return (text, field_used, field_updated_at) for a company candidate."""
-    parts: list[str] = []
-    used_intro = bool(company.intro and company.intro.strip())
-    used_capability = bool(company.capability_line and company.capability_line.strip())
-    if used_intro:
-        parts.append(company.intro.strip())
-    if used_capability:
-        parts.append(company.capability_line.strip())
-    if not parts:
-        raise ValueError(f"company {company.id} has neither intro nor capability line")
-    stamps: list[datetime] = []
-    if used_intro:
-        stamps.append(company.intro_updated_at)
-    if used_capability and company.capability_updated_at is not None:
+    intro = (company.intro or "").strip()
+    if not intro:
+        # The capability line may enrich the vector text, but it is never a
+        # source field of its own: AC3 only admits company.intro here.
+        raise NoTextSourceError(f"company {company.id} has no intro")
+    parts = [intro]
+    capability = (company.capability_line or "").strip()
+    if capability:
+        parts.append(capability)
+    stamps = [company.intro_updated_at]
+    if capability and company.capability_updated_at is not None:
         stamps.append(company.capability_updated_at)
     updated = max(stamps) if stamps else (company.updated_at or utcnow())
-    field_used = COMPANY_INTRO_FIELD if used_intro else COMPANY_CAPABILITY_FIELD
-    return "\n".join(parts), field_used, updated
+    return "\n".join(parts), COMPANY_INTRO_FIELD, updated
 
 
 def supply_text(item: SupplyItem) -> tuple[str, str, datetime]:
     """Return (text, field_used, field_updated_at) for a supply candidate."""
     if item.description and item.description.strip():
         return item.description.strip(), SUPPLY_DESCRIPTION_FIELD, item.description_updated_at
-    if item.title and item.title.strip():
-        return item.title.strip(), SUPPLY_TITLE_FIELD, item.description_updated_at
-    raise ValueError(f"supply item {item.id} has no description or title")
+    raise NoTextSourceError(f"supply item {item.id} has no description")
 
 
 def _embed(gateway: EmbeddingGateway, config: SemanticConfig, text: str) -> list[float]:

@@ -1,4 +1,4 @@
-python.exe : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+﻿python.exe : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
 At line:4 char:1
 + & 'C:\Users\Administrator\.venvs\hf-bgm\Scripts\python.exe' -m alembi ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -7,3 +7,5 @@ At line:4 char:1
  
 INFO  [alembic.runtime.migration] Will assume transactional DDL.
 INFO  [alembic.runtime.migration] Running upgrade  -> 0001_semantic_factor, Create the semantic factor tables.
+INFO  [alembic.runtime.migration] Running upgrade 0001_semantic_factor -> 0002_vector_nullable, Allow a cache row to ex
+ist before its vector is computed.

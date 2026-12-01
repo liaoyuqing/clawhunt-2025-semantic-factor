@@ -1,11 +1,7 @@
-﻿# nightly backfill evidence
-plan_backfill count=2
-plan company=missing reason=missing
+﻿plan_backfill count=2
 plan company=stale reason=stale
+plan company=missing reason=missing
 run_backfill first={"computed": 2, "failed": 0, "planned": 2, "scanned": 2}
 run_backfill second={"computed": 0, "failed": 0, "planned": 0, "scanned": 0}
 after deleting one cache row plan_backfill count=1 reason=missing
-
-# CLI: python -m app.semantic.backfill --limit 5
-{"computed": 1, "failed": 0, "planned": 1, "scanned": 1}
-
+cli backfill --limit 5 -> {"computed": 1, "failed": 0, "planned": 1, "scanned": 1}
