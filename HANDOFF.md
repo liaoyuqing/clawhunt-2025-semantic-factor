@@ -19,7 +19,7 @@
 ### AC1 映射函数在阈值两端与中间点正确
 
 - 入口/输入：`similarity_to_score(cosine, low, high)`，默认 low=0.30、high=0.85，或 `SemanticConfig` 自定义。
-- 操作：`python -m tools.evidence_map_boundaries`（严格分支：< low 记 0，> high 记 1，[low, high] 闭区间线性；输出 0.299999/0.30/0.85/0.850001 的分支判定）。
+- 操作：`python -m tools.evidence_map_boundaries`（闭区间：cos ≤ low 记 0、cos ≥ high 记 1（端点走线性分支恰为 0/1），(low, high) 线性；输出 0.299999/0.30/0.85/0.850001 的分支判定）。
 - 预期与实测：0.29 -> 0、0.30 -> 0（linear 分支，端点值恰为 0）、0.575 -> 0.5、0.85 -> 1（linear 分支）、0.86 -> 1；0.31 -> 0.018182；
   自定义 0.50/0.90 时 0.50 -> 0、0.70 -> 0.5、0.90 -> 1；环境变量覆盖后 0.50 -> 0.5。
 - 证据：docs/checks/map-boundaries.log；单测 tests/test_mapping.py（17 条，含边界、端点分支、单调、非法阈值、NaN）。
@@ -75,7 +75,7 @@
 
 ## 自决事项
 
-1. 映射严格对齐原文：cos < low 记 0、cos > high 记 1；[low, high] 闭区间走线性分支，端点 0.30/0.85 的值恰为 0/1，中点 0.575 恰为 0.5；正文与 README 均写明。
+1. 映射严格对齐原文：cos ≤ low 记 0、cos ≥ high 记 1（端点恰为 0/1），中间 (low, high) 线性，中点 0.575 恰为 0.5；正文与 README 均写明。
 2. 单轨测试：只连一套测试库（SEM_TEST_DATABASE_URL），会话级重建本单表，不用内存库模拟 pgvector。
 3. 关键词不用 jieba：中文按字符二元组 + 拉丁词切分，纯标准库实现，避免引入重依赖；只做整词交集，
    重叠排序按「双方出现次数之和、词元字典序」确定，避免子串误命中与顺序抖动。
