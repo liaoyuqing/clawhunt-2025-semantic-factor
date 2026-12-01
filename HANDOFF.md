@@ -10,7 +10,7 @@
 | 证据（字段/更新时间/关键词） | app/semantic/scoring.py 的 Evidence | 完成 |
 | 迁移 | migrations/versions/0001_semantic_factor.py、0002_vector_nullable.py | 完成 |
 | HTTP 接口 | app/main.py | 完成 |
-| 测试 | tests/（101 条） | 全绿 |
+| 测试 | tests/（102 条） | 全绿 |
 | 基准 | app/semantic/bench.py + docs/checks/bench.log | PASS |
 | 证据日志 | docs/checks/*.log | 6 份齐 |
 
@@ -36,11 +36,12 @@
 
 ### AC3 证据包含字段名、更新时间与共同关键词
 
-- 入口/输入：`Evidence.as_dict()` -> `{"field", "updated_at", "keywords"}`；长文本被截断时额外含
-  `text_truncated=true`、`original_chars`，二元组超 20000 时额外含 `truncated_bigrams=true`。
+- 入口/输入：`Evidence.as_dict()` -> `{"field", "updated_at", "updated_at_precision", "updated_at_source", "keywords"}`；
+  长文本被截断时额外含 `text_truncated=true`、`original_chars`，二元组超 20000 时额外含 `truncated_bigrams=true`。
 - 操作：`python -m pytest -q tests/test_evidence.py`。
 - 预期与实测：field 只取 company.intro 或 supply_item.description（能力卡一句话定位只拼进向量文本，
-  不作为字段名）；updated_at 为 UTC ISO 时间；keywords 为 1–3 个非空字符串，且每个都同时出现在需求文本与
+  不作为字段名）；updated_at 截断到分钟并转 UTC（如 2026-12-01T16:05:00Z），另带 updated_at_precision=minute
+  与 updated_at_source，库内列保留原始微秒；keywords 为 1–3 个非空字符串，且每个都同时出现在需求文本与
   候选文本中；结果与证据均不含向量。关键词入口先做 NFKC 归一化，文本上限默认 4000 字符
   （SEM_MAX_TEXT_CHARS，256–20000），二元组去重后最多 20000 个，超长输入不会拖垮服务。
 - 异常状态：候选向量为 NULL 时 score=0、cosine=0、evidence.reason=vector_missing，不抛异常；
@@ -52,8 +53,8 @@
 
 - 入口/输入：`python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3`。
 - 操作：写入 500 条虚构供给及缓存向量，预热 3 轮，计时 30 轮完整打分。
-- 预期与实测：candidates=500、results=500，p50=131.780 ms、p95=180.131 ms、min=98.115 ms、
-  max=185.306 ms，预算 300 ms，result=PASS，退出码 0。
+- 预期与实测：candidates=500、results=500，p50=137.257 ms、p95=173.517 ms、min=101.826 ms、
+  max=195.255 ms，预算 300 ms，result=PASS，退出码 0。
 - 证据：docs/checks/bench.log（含机器：i9-13900HX / 24 核 32 线程 / 31.7 GB，热缓存）；
   单测 tests/test_bench.py 断言 p50 与 p95 均低于 300 ms。
 

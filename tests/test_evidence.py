@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -30,7 +31,7 @@ def _seed_supplies(session, gateway, config, count: int = 3):
     return items
 
 
-def test_every_result_carries_the_three_evidence_keys(session, gateway, config) -> None:
+def test_every_result_carries_the_evidence_keys(session, gateway, config) -> None:
     _seed_supplies(session, gateway, config)
     results = score_candidates(
         session, DEMAND_TITLE, DEMAND_DESCRIPTION, gateway, config, kind="supply_item"
@@ -38,9 +39,13 @@ def test_every_result_carries_the_three_evidence_keys(session, gateway, config) 
     assert len(results) == 3
     for result in results:
         payload = result.as_dict()["evidence"]
-        assert set(payload) == {"field", "updated_at", "keywords"}
+        assert set(payload) == {
+            "field", "updated_at", "updated_at_precision", "updated_at_source", "keywords"
+        }
         assert payload["field"]
         assert payload["updated_at"]
+        assert payload["updated_at_precision"] == "minute"
+        assert payload["updated_at_source"] == "supply_text_vectors.field_updated_at"
         assert payload["keywords"]
 
 
@@ -74,7 +79,7 @@ def test_evidence_field_name_and_update_time(session, gateway, config) -> None:
     )[0]
     assert result.evidence.field_used == "supply_item.description"
     assert result.evidence.field_updated_at == FIXED_TIME
-    assert result.evidence.as_dict()["updated_at"] == FIXED_TIME.isoformat()
+    assert result.evidence.as_dict()["updated_at"] == "2026-11-01T09:00:00Z"
 
 
 def test_company_evidence_uses_the_intro_field(session, gateway, config) -> None:
@@ -108,7 +113,7 @@ def test_results_never_expose_a_vector(session, gateway, config) -> None:
     )
     text = json.dumps([result.as_dict() for result in results], ensure_ascii=False)
     assert "embedding" not in text
-    assert "vector" not in text
+    assert '"vector":' not in text
 
 
 def test_empty_demand_is_rejected(session, gateway, config) -> None:
@@ -245,3 +250,31 @@ def test_long_candidate_text_marks_truncation_in_evidence(
     assert evidence["text_truncated"] is True
     assert evidence["original_chars"] == len(description)
     assert 0 <= len(evidence["keywords"]) <= 3
+
+def test_evidence_time_is_truncated_to_minute_in_utc_but_the_column_keeps_precision(
+    session, gateway, config
+) -> None:
+    stored_time = datetime(2026, 12, 1, 16, 5, 37, 123456, tzinfo=timezone(timedelta(hours=8)))
+    company = make_company(session)
+    item = make_supply(
+        session,
+        company,
+        title="Fictional precise timestamp",
+        description="产业空间运营与企业服务",
+        description_updated_at=stored_time,
+    )
+    ensure_supply_vector(session, item.id, gateway, config, now=stored_time)
+    session.commit()
+
+    result = score_candidates(
+        session, DEMAND_TITLE, DEMAND_DESCRIPTION, gateway, config, kind="supply_item"
+    )[0]
+    payload = result.evidence.as_dict()
+    assert payload["updated_at"] == "2026-12-01T08:05:00Z"
+    assert payload["updated_at_precision"] == "minute"
+    assert payload["updated_at_source"] == "supply_text_vectors.field_updated_at"
+
+    session.expire_all()
+    row = session.query(SupplyTextVector).filter_by(supply_item_id=item.id).one()
+    assert row.field_updated_at.astimezone(timezone.utc) == stored_time.astimezone(timezone.utc)
+    assert row.field_updated_at.microsecond == 123456

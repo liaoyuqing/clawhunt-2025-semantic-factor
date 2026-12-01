@@ -33,7 +33,7 @@ python -m alembic upgrade head
 python -m pytest -q
 ```
 
-预期末行：`101 passed, 1 warning in 159.27s`（干净 clone 约 2.7 分钟），退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
+预期末行：`102 passed, 1 warning in 162.40s`（干净 clone 约 2.7 分钟），退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
 核对 `docs/checks/pytest.log` 末行同口径。
 
 ## 4. 基准
@@ -64,8 +64,8 @@ python -m tools.evidence_backfill
 | --- | --- | --- |
 | 1 映射两端与中点 | 通过：5 个断言点全中；0.30/0.85 明确走线性分支 | docs/checks/map-boundaries.log；tests/test_mapping.py |
 | 2 简介变更重算 | 通过：hash、computed_at、field_updated_at 三项均变化 | docs/checks/recompute.log；tests/test_events.py |
-| 3 证据三要素 | 通过：字段名只取两个合法值、UTC 更新时间、1–3 个整词共有关键词，无向量；超长文本附 text_truncated/original_chars，二元组超限附 truncated_bigrams；无文本源给 reason | tests/test_evidence.py、tests/test_keywords.py；docs/checks/pytest.log |
-| 4 500 候选 < 300 ms | 通过：p50=131.780、p95=180.131 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
+| 3 证据三要素 | 通过：字段名只取两个合法值、更新时间截断到分钟并转 UTC（precision/source 字段齐全，库内保留微秒）、1–3 个整词共有关键词，无向量；超长文本附 text_truncated/original_chars，二元组超限附 truncated_bigrams；无文本源给 reason | tests/test_evidence.py、tests/test_keywords.py；docs/checks/pytest.log |
+| 4 500 候选 < 300 ms | 通过：p50=137.257、p95=173.517 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
 
 ## 7. 卫生检查
 

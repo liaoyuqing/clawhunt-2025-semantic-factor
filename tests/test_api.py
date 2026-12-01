@@ -47,7 +47,9 @@ def test_score_endpoint_returns_evidence_without_vectors(client, session, gatewa
     assert body["count"] == 1
     entry = body["results"][0]
     assert set(entry) == {"candidate_id", "candidate_kind", "cosine", "score", "evidence"}
-    assert set(entry["evidence"]) == {"field", "updated_at", "keywords"}
+    assert set(entry["evidence"]) == {
+        "field", "updated_at", "updated_at_precision", "updated_at_source", "keywords"
+    }
     assert entry["evidence"]["field"] == "supply_item.description"
     assert "embedding" not in json.dumps(body)
 

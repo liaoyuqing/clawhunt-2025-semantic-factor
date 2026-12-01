@@ -17,7 +17,7 @@
 app/semantic/          因子实现（映射、网关、缓存、事件、补算、打分、关键词、基准）
 app/main.py            FastAPI 入口（/healthz 与 /api/v1/match/semantic/score）
 migrations/            Alembic 迁移（版本 0001_semantic_factor、0002_vector_nullable）
-tests/                 pytest 用例（101 条）
+tests/                 pytest 用例（102 条）
 tools/                 三类证据脚本（映射边界、重算、补算）
 docs/checks/           实测日志（pytest、bench、alembic 与三类证据）
 ```
@@ -65,7 +65,7 @@ python -m pytest -q
 ```
 
 测试库由 SEM_TEST_DATABASE_URL 指定，会话级夹具先删本单五张表（含 alembic_version）再升级到 head，
-每条用例前 TRUNCATE 重置数据。实测结果：**101 passed, 1 warning in 159.27s**，退出码 0，
+每条用例前 TRUNCATE 重置数据。实测结果：**102 passed, 1 warning in 162.40s**，退出码 0，
 日志 `docs/checks/pytest.log`。覆盖映射边界、网关宽度与错误、缓存命中/未命中/重算、事件重算、
 夜间补算、证据结构、pgvector 距离与统一字段、迁移、API、基准与复核队列；其中一条用例在 500 家
 企业中混入 1 家无简介企业，验证补算批处理不中断；另有 40 万字符、emoji/零宽字符与 2 万二元组上限用例，因此整套耗时约 2.7 分钟。
@@ -78,7 +78,7 @@ python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
 
 基准先写入 500 条虚构供给条目及其缓存向量（其中 1 条与需求文本完全相同），预热 3 轮后计时 30 轮，
 每轮走真实打分路径：需求向量化一次、单条 SQL 按余弦距离排序、再为返回的 500 条结果生成证据。
-实测 p50 = 131.780 ms、p95 = 180.131 ms、min = 98.115 ms、max = 185.306 ms，预算 300 ms，
+实测 p50 = 137.257 ms、p95 = 173.517 ms、min = 101.826 ms、max = 195.255 ms，预算 300 ms，
 结论 PASS，日志 `docs/checks/bench.log`（含机器信息与热缓存状态）。
 
 ## 证据脚本
@@ -114,8 +114,9 @@ python -m uvicorn app.main:app --port 8000   # 需要 SEM_DATABASE_URL
   run_backfill 只处理计划内候选，返回 scanned / recomputed / skipped_stale / skipped_no_text / failed；
   简介为空的企业计 skipped_no_text 后继续，单条其他异常计 failed 后继续，整批不会因一条候选失败而中断；
   健康语料重复运行不做任何网关调用。CLI 输出单行 JSON，全部候选无文本时退出码仍为 0。
-- **证据**：字段名只取 company.intro 或 supply_item.description，字段更新时间、最多 3 个共同关键词
-  （中文按字符二元组、拉丁词按连续字母数字切分，按整词求交集而非子串匹配，同分按词元字典序）。
+- **证据**：字段名只取 company.intro 或 supply_item.description；更新时间截断到分钟并转 UTC
+  （updated_at_precision=minute、updated_at_source 指向缓存表列），库内列保留完整精度；
+  最多 3 个共同关键词（中文按字符二元组、拉丁词按连续字母数字切分，按整词求交集而非子串匹配，同分按词元字典序）。
   向量缺失时 score=0 且 reason=vector_missing；无文本源时 score=0 且 reason=no_text_source；
   向量只存在于缓存表，不进入结果、证据或日志。关键词入口先做 NFKC 归一化，文本超过
   SEM_MAX_TEXT_CHARS（默认 4000）时截断，二元组去重后最多保留 20000 个；发生截断时证据附加

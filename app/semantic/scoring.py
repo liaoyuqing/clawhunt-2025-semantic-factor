@@ -56,6 +56,22 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+UPDATED_AT_PRECISION = "minute"
+COMPANY_UPDATED_AT_SOURCE = "company_text_vectors.field_updated_at"
+SUPPLY_UPDATED_AT_SOURCE = "supply_text_vectors.field_updated_at"
+
+
+def _minute_utc(value: datetime) -> str:
+    """Format an update time to whole minutes in UTC, e.g. 2026-12-01T16:05:00Z."""
+    return _as_utc(value).replace(second=0, microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _updated_at_source(field_used: str) -> str:
+    if field_used == SUPPLY_DESCRIPTION_FIELD:
+        return SUPPLY_UPDATED_AT_SOURCE
+    return COMPANY_UPDATED_AT_SOURCE
+
+
 @dataclass(frozen=True)
 class Evidence:
     field_used: str
@@ -70,10 +86,12 @@ class Evidence:
         payload = {
             "field": self.field_used,
             "updated_at": (
-                _as_utc(self.field_updated_at).isoformat()
+                _minute_utc(self.field_updated_at)
                 if self.field_updated_at is not None
                 else None
             ),
+            "updated_at_precision": UPDATED_AT_PRECISION,
+            "updated_at_source": _updated_at_source(self.field_used),
             "keywords": list(self.keywords),
         }
         if self.reason is not None:

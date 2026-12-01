@@ -27,5 +27,5 @@ def test_queue_payload_is_explainable_and_vector_free(session, gateway, config) 
     assert len(payload["results"]) == 2
     text = json.dumps(payload, ensure_ascii=False)
     assert "embedding" not in text
-    assert "vector" not in text
+    assert '"vector":' not in text
     assert queue.submitted == [payload]

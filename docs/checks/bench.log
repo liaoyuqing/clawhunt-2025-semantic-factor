@@ -7,8 +7,8 @@ warm_cache: 3 warmup rounds then 30 timed rounds (gc collected before each timed
 
 semantic factor benchmark
 candidates=500 results=500
-p50_ms=131.78 p95_ms=180.131 min_ms=98.115 max_ms=185.306
+p50_ms=137.257 p95_ms=173.517 min_ms=101.826 max_ms=195.255
 budget_ms=300 result=PASS
 warm_cache=True warmup=3
 platform=Windows-10-10.0.26300-SP0 python=3.11.9
-stats_json={"budget_ms": 300, "candidates": 500, "max_ms": 185.306, "min_ms": 98.115, "p50_ms": 131.78, "p95_ms": 180.131, "passed": true, "platform": "Windows-10-10.0.26300-SP0", "python": "3.11.9", "repeats": 30, "results": 500, "warm_cache": true, "warmup": 3}
+stats_json={"budget_ms": 300, "candidates": 500, "max_ms": 195.255, "min_ms": 101.826, "p50_ms": 137.257, "p95_ms": 173.517, "passed": true, "platform": "Windows-10-10.0.26300-SP0", "python": "3.11.9", "repeats": 30, "results": 500, "warm_cache": true, "warmup": 3}
