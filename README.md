@@ -61,7 +61,7 @@ python -m pytest -q
 ```
 
 测试库由 SEM_TEST_DATABASE_URL 指定，会话级夹具先删本单五张表（含 alembic_version）再升级到 head，
-每条用例前 TRUNCATE 重置数据。实测结果：**87 passed, 1 warning in 68.15s**，退出码 0，
+每条用例前 TRUNCATE 重置数据。实测结果：**87 passed, 1 warning in 73.77s**，退出码 0，
 日志 `docs/checks/pytest.log`。覆盖映射边界、网关宽度与错误、缓存命中/未命中/重算、事件重算、
 夜间补算、证据结构、pgvector 距离与统一字段、迁移、API、基准与复核队列。
 
