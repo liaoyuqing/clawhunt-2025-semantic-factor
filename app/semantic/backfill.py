@@ -4,6 +4,10 @@ The job plans work by comparing every live company text hash with the hash
 stored in the cache row. It then recomputes only the planned companies, so
 a nightly run over a healthy corpus does no gateway work.
 
+A company without an intro has no usable text source: it is counted as
+skipped_no_text and the batch continues. Every other per-company failure is
+counted as failed and also does not abort the batch.
+
 Run it as ``python -m app.semantic.backfill --limit 500``; the database is
 taken from SEM_DATABASE_URL and the gateway from SEM_GATEWAY_URL (the
 deterministic stub is used when that variable is empty, e.g. in tests).
@@ -21,6 +25,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .cache import (
+    NoTextSourceError,
     company_text,
     ensure_company_vector,
     text_hash,
@@ -36,7 +41,16 @@ class BackfillItem:
     reason: str  # missing | stale
 
 
-def plan_backfill(session: Session, model_version: str | None = None) -> list[BackfillItem]:
+@dataclass(frozen=True)
+class BackfillPlan:
+    """Planned work plus the counts needed for the run report."""
+
+    items: list[BackfillItem]
+    scanned: int
+    skipped_no_text: int
+
+
+def plan_backfill(session: Session, model_version: str | None = None) -> BackfillPlan:
     """Companies whose cached vector is absent or no longer matches the text."""
     companies = session.scalars(
         select(Company).where(Company.deleted_at.is_(None)).order_by(Company.id)
@@ -48,10 +62,12 @@ def plan_backfill(session: Session, model_version: str | None = None) -> list[Ba
         ).all()
     }
     planned: list[BackfillItem] = []
+    skipped_no_text = 0
     for company in companies:
         try:
             text, field_used, _ = company_text(company)
-        except ValueError:
+        except NoTextSourceError:
+            skipped_no_text += 1
             continue
         row = rows.get(company.id)
         if row is None:
@@ -64,7 +80,7 @@ def plan_backfill(session: Session, model_version: str | None = None) -> list[Ba
             planned.append(BackfillItem(company.id, "stale"))
         elif model_version is not None and row.model_version != model_version:
             planned.append(BackfillItem(company.id, "stale"))
-    return planned
+    return BackfillPlan(planned, len(companies), skipped_no_text)
 
 
 def run_backfill(
@@ -74,22 +90,32 @@ def run_backfill(
     limit: int | None = None,
     now: datetime | None = None,
 ) -> dict:
-    """Recompute the planned vectors and return a machine-readable report."""
-    planned = plan_backfill(session, model_version=gateway.model_version)
-    batch = planned if limit is None else planned[:limit]
+    """Recompute the planned vectors and return a machine-readable report.
+
+    scanned counts every live company examined. recomputed counts vectors
+    written; skipped_stale counts planned rows left for a later run because
+    of --limit; skipped_no_text counts companies without an intro; failed
+    counts per-company errors (the batch always continues).
+    """
+    plan = plan_backfill(session, model_version=gateway.model_version)
+    batch = plan.items if limit is None else plan.items[:limit]
     report = {
-        "scanned": len(planned),
-        "planned": len(batch),
-        "computed": 0,
+        "scanned": plan.scanned,
+        "recomputed": 0,
+        "skipped_stale": len(plan.items) - len(batch),
+        "skipped_no_text": plan.skipped_no_text,
         "failed": 0,
     }
     for item in batch:
         try:
             ensure_company_vector(session, item.company_id, gateway, config, now=now)
+        except NoTextSourceError:
+            # The intro disappeared between planning and computing.
+            report["skipped_no_text"] += 1
         except Exception:
             report["failed"] += 1
         else:
-            report["computed"] += 1
+            report["recomputed"] += 1
     session.commit()
     return report
 

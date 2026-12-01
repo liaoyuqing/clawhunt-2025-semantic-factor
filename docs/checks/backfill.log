@@ -1,7 +1,9 @@
-﻿plan_backfill count=2
-plan company=stale reason=stale
+plan_backfill count=2 scanned=4 skipped_no_text=1
 plan company=missing reason=missing
-run_backfill first={"computed": 2, "failed": 0, "planned": 2, "scanned": 2}
-run_backfill second={"computed": 0, "failed": 0, "planned": 0, "scanned": 0}
+plan company=stale reason=stale
+run_backfill first={"failed": 0, "recomputed": 2, "scanned": 4, "skipped_no_text": 1, "skipped_stale": 0}
+run_backfill second={"failed": 0, "recomputed": 0, "scanned": 4, "skipped_no_text": 1, "skipped_stale": 0}
 after deleting one cache row plan_backfill count=1 reason=missing
-cli backfill --limit 5 -> {"computed": 1, "failed": 0, "planned": 1, "scanned": 1}
+cli {"argv": ["--limit", "5"]}
+{"failed": 0, "recomputed": 1, "scanned": 4, "skipped_no_text": 1, "skipped_stale": 0}
+cli exit=0

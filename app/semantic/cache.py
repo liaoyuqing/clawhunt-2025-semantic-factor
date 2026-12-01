@@ -29,8 +29,13 @@ COMPANY_INTRO_FIELD = "company.intro"
 SUPPLY_DESCRIPTION_FIELD = "supply_item.description"
 
 
-class NoTextSourceError(ValueError):
-    """The candidate has no usable source text for this factor."""
+class NoTextSourceError(Exception):
+    """The candidate has no usable source text for this factor.
+
+    Deliberately not a ValueError: callers that want to skip such a
+    candidate must say so explicitly instead of swallowing every value
+    error that a text builder might raise.
+    """
 
 
 class SemanticDimensionError(ValueError):

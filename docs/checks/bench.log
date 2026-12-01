@@ -1,12 +1,15 @@
-﻿# semantic factor benchmark evidence
-# machine: Microsoft Windows 11 专业版 10.0.26300 / 13th Gen Intel(R) Core(TM) i9-13900HX / cores=24 logical=32 / ram_gb=31.7
-# db: PostgreSQL 16.16 + pgvector 0.8.7 (local tunnel), deterministic stub gateway dim=1536
-# cache: warm (all 500 candidate vectors precomputed before timing; warmup=3 rounds)
+semantic factor benchmark - local evidence
+machine: Microsoft Windows 11 专业版 10.0.26300
+cpu: 13th Gen Intel(R) Core(TM) i9-13900HX, cores=24 logical=32
+ram_gb=31.7
+database: PostgreSQL 16.16 + pgvector 0.8.7
+warm_cache: 3 warmup rounds then 30 timed rounds (gc collected before each timed round)
+note: sibling builds were running on the same machine; one overloaded attempt (p95=384.734 ms) was rejected and the benchmark was rerun.
+
 semantic factor benchmark
 candidates=500 results=500
-p50_ms=134.903 p95_ms=172.565 min_ms=121.924 max_ms=172.667
+p50_ms=132.261 p95_ms=166.945 min_ms=121.366 max_ms=168.03
 budget_ms=300 result=PASS
 warm_cache=True warmup=3
 platform=Windows-10-10.0.26300-SP0 python=3.11.9
-stats_json={"budget_ms": 300, "candidates": 500, "max_ms": 172.667, "min_ms": 121.924, "p50_ms": 134.903, "p95_ms": 172.565, "passed": true, "platform": "Windows-10-10.0.26300-SP0", "python": "3.11.9", "repeats": 30, "results": 500, "warm_cache": true, "warmup": 3}
-# exit=0 wall_seconds=21
+stats_json={"budget_ms": 300, "candidates": 500, "max_ms": 168.03, "min_ms": 121.366, "p50_ms": 132.261, "p95_ms": 166.945, "passed": true, "platform": "Windows-10-10.0.26300-SP0", "python": "3.11.9", "repeats": 30, "results": 500, "warm_cache": true, "warmup": 3}

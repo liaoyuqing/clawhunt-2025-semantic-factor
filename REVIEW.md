@@ -33,7 +33,7 @@ python -m alembic upgrade head
 python -m pytest -q
 ```
 
-预期末行：`92 passed, 1 warning in <时间>s`，退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
+预期末行：`95 passed, 1 warning in <时间>s`，退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
 核对 `docs/checks/pytest.log` 末行同口径。
 
 ## 4. 基准
@@ -42,20 +42,21 @@ python -m pytest -q
 python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
 ```
 
-预期：`candidates=500 results=500`、p50 约 130–140 ms、p95 约 160–185 ms、`result=PASS`，退出码 0。
+预期：`candidates=500 results=500`、p50 约 125–145 ms、p95 约 155–185 ms、`result=PASS`，退出码 0。
 允许机器负载导致的抖动，但 p95 必须低于 300 ms 且 passed=true；核对 `docs/checks/bench.log` 的机器信息。
 
 ## 5. 证据脚本
 
 ```bash
-python tools/evidence_map_boundaries.py
-python tools/evidence_recompute.py
-python tools/evidence_backfill.py
+python -m tools.evidence_map_boundaries
+python -m tools.evidence_recompute
+python -m tools.evidence_backfill
 ```
 
 预期：映射表 0.29 -> 0、0.30 -> 0、0.575 -> 0.5、0.85 -> 1、0.86 -> 1；
 重算 status=recomputed 且 hash 变化、computed_at 前进、field_updated_at 等于新时间戳，重复发布为 unchanged；
-补算首次 computed=2、第二次全 0、删除一条缓存后 planned=1。三份输出分别与 docs/checks/*.log 一致。
+补算首次 recomputed=2、skipped_no_text=1，第二次 recomputed=0，删除一条缓存后 plan=1、CLI 退出 0。
+三份输出分别与 docs/checks/*.log 一致。
 
 ## 6. AC 对照
 
@@ -64,7 +65,7 @@ python tools/evidence_backfill.py
 | 1 映射两端与中点 | 通过：5 个断言点全中，闭区间写明 | docs/checks/map-boundaries.log；tests/test_mapping.py |
 | 2 简介变更重算 | 通过：hash、computed_at、field_updated_at 三项均变化 | docs/checks/recompute.log；tests/test_events.py |
 | 3 证据三要素 | 通过：字段名只取两个合法值、UTC 更新时间、1–3 个整词共有关键词，无向量；无文本源给 reason | tests/test_evidence.py；docs/checks/pytest.log |
-| 4 500 候选 < 300 ms | 通过：p50=134.903、p95=172.565 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
+| 4 500 候选 < 300 ms | 通过：p50=132.261、p95=166.945 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
 
 ## 7. 卫生检查
 

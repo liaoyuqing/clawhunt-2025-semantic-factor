@@ -1,4 +1,4 @@
-﻿thresholds low=0.30 high=0.85 (closed at both ends: <=low -> 0, >=high -> 1)
+thresholds low=0.30 high=0.85 (closed at both ends: <=low -> 0, >=high -> 1)
 cosine | score
 0.000000 | 0.000000
 0.100000 | 0.000000
