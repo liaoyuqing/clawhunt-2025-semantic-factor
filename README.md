@@ -1,0 +1,129 @@
+# 语义相似度打分因子（工单 2025）
+
+会员空间平台的供需匹配因子：把需求条目的标题与描述向量化，与候选文本向量（供给条目描述，或
+企业简介加能力卡一句话定位）在 PostgreSQL 16 + pgvector 中做余弦相似度，按可配置阈值映射为
+0–1 分，并输出「所用字段 + 字段更新时间 + 最多 3 个共同关键词」的可解释证据。因子只产出分数与
+证据，推荐结果进入 AI 复核队列由员工确认，不对外发送，不计算金额。
+
+## 运行环境
+
+- Python 3.11+（实测 3.11.9）
+- PostgreSQL 16 + pgvector（实测 16.16 / 0.8.7，迁移会执行 CREATE EXTENSION IF NOT EXISTS vector）
+- 依赖：SQLAlchemy 2、psycopg 3、pgvector、Alembic、FastAPI；测试另需 pytest、httpx
+
+## 目录
+
+```
+app/semantic/          因子实现（映射、网关、缓存、事件、补算、打分、关键词、基准）
+app/main.py            FastAPI 入口（/healthz 与 /api/v1/match/semantic/score）
+migrations/            Alembic 迁移（版本 0001_semantic_factor）
+tests/                 pytest 用例（87 条）
+tools/                 三类证据脚本（映射边界、重算、补算）
+docs/checks/           实测日志（pytest、bench、alembic 与三类证据）
+```
+
+## 安装
+
+```bash
+python -m pip install -r requirements.txt -r requirements-dev.txt
+```
+
+## 环境变量
+
+| 变量 | 必填 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| SEM_DATABASE_URL | 运行/迁移 | 无 | 业务库连接串，只从环境变量读取 |
+| SEM_TEST_DATABASE_URL | 测试 | 无 | 测试库连接串；用例会重建本单四张表 |
+| SEM_VECTOR_DIM | 否 | 1536 | 向量维度，建表与网关宽度校验共用 |
+| SEM_SIM_LOW | 否 | 0.30 | 映射下阈值，可配 |
+| SEM_SIM_HIGH | 否 | 0.85 | 映射上阈值，可配 |
+| SEM_MODEL_VERSION | 否 | stub-sem-v1 | 模型版本，写入缓存行并参与缓存键 |
+| SEM_GATEWAY_URL | 否 | 空 | 模型网关基址；为空时使用确定性桩 |
+| SEM_GATEWAY_KEY | 否 | 空 | 模型网关密钥，仅环境变量 |
+
+阈值与维度在启动时校验：要求 0 <= low < high <= 1、8 <= dim <= 8192，非法配置直接报错。
+
+## 数据库迁移
+
+```bash
+python -m alembic upgrade head
+```
+
+预期输出含 `Running upgrade  -> 0001_semantic_factor`，退出码 0；实测日志 `docs/checks/alembic-upgrade.log`。
+迁移创建 companies、supply_items、company_text_vectors、supply_text_vectors 四张表，每张表都带
+id、org_id、site_id、created_at、created_by、updated_at、deleted_at 七个统一字段，缓存表对候选 id
+建唯一约束，向量列宽由 SEM_VECTOR_DIM 决定。
+
+## 测试
+
+```bash
+python -m pytest -q
+```
+
+测试库由 SEM_TEST_DATABASE_URL 指定，会话级夹具先删本单五张表（含 alembic_version）再升级到 head，
+每条用例前 TRUNCATE 重置数据。实测结果：**87 passed, 1 warning in 68.15s**，退出码 0，
+日志 `docs/checks/pytest.log`。覆盖映射边界、网关宽度与错误、缓存命中/未命中/重算、事件重算、
+夜间补算、证据结构、pgvector 距离与统一字段、迁移、API、基准与复核队列。
+
+## 基准
+
+```bash
+python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
+```
+
+基准先写入 500 条虚构供给条目及其缓存向量（其中 1 条与需求文本完全相同），预热 3 轮后计时 30 轮，
+每轮走真实打分路径：需求向量化一次、单条 SQL 按余弦距离排序、再为返回的 500 条结果生成证据。
+实测 p50 = 124.568 ms、p95 = 145.064 ms、min = 91.122 ms、max = 166.135 ms，预算 300 ms，
+结论 PASS，日志 `docs/checks/bench.log`（含机器信息与热缓存状态）。
+
+## 证据脚本
+
+```bash
+python tools/evidence_map_boundaries.py   # AC1：阈值两端与中点，输出 docs/checks/map-boundaries.log
+python tools/evidence_recompute.py        # AC2：简介变更后重算，输出 docs/checks/recompute.log
+python tools/evidence_backfill.py         # 夜间补算计划与执行，输出 docs/checks/backfill.log
+```
+
+## HTTP 接口
+
+```bash
+python -m uvicorn app.main:app --port 8000   # 需要 SEM_DATABASE_URL
+```
+
+- `GET /healthz`：返回因子阈值、维度与模型版本。
+- `POST /api/v1/match/semantic/score`：body `{"title": "...", "description": "...",
+  "kind": "supply_item"|"company", "limit": 1..500}`，返回 factor、thresholds、count、results；
+  results 只含 candidate_id、candidate_kind、cosine、score 与 evidence，不含向量本身。
+
+## 设计要点
+
+- **映射**：余弦 <= 0.30 记 0，>= 0.85 记 1，中间按 (cos - low) / (high - low) 线性映射并保留 6 位；
+  两端为闭区间，阈值可由 SEM_SIM_LOW / SEM_SIM_HIGH 或构造参数覆盖。
+- **缓存**：缓存键为文本哈希、所用字段与模型版本三者；命中只刷新字段更新时间，不调用网关；
+  文本或字段变化才重新向量化。企业文本优先取简介，缺失时退回能力卡一句话定位。
+- **事件重算**：CRM 修改企业简介时发布 CompanyTextChanged，订阅者在同一事务内重算缓存；
+  文本未变则返回 unchanged 且不调用网关。
+- **夜间补算**：plan_backfill 对比文本哈希、字段与模型版本，标出 missing / stale；
+  run_backfill 只处理计划内候选并返回 scanned / planned / computed / failed 计数；健康语料重复运行不做任何网关调用。
+- **证据**：字段名、字段更新时间、最多 3 个共同关键词（中文按字符二元组、拉丁词按连续字母数字切分），
+  向量只存在于缓存表，不进入结果、证据或日志。
+- **查询**：需求向量只算一次，候选排序在 PostgreSQL 内完成（ORDER BY 余弦距离），
+  Python 只做映射与证据拼装，缓存表向量列不读回客户端。
+
+## 与外部依赖的对接点
+
+- **S5-GW 模型网关**：`HttpEmbeddingGateway` 约定 `POST {SEM_GATEWAY_URL}/embeddings`，请求体含
+  model 与 input，响应 `data[].embedding` 按 index 排序，宽度必须等于 SEM_VECTOR_DIM；
+  测试与默认为确定性桩，同样的输入产生同样的向量，不访问网络。
+- **AI 复核队列**：`ReviewQueueStub` 生成 `{queue: "ai_review", requires_human_review: true, ...}` 载荷，
+  不含向量；接入真实队列时替换该实现，接口保持 demand_id + 打分结果。
+- **CRM 事件**：`CompanyTextChanged` 由 `update_company_intro` 在事务内发布；接入真实 CRM 时把
+  编辑简介的写入路径改为调用该函数（或发布同名事件），事务边界不变。
+- **夜间调度**：`python -m app.semantic.backfill --limit N` 读取 SEM_DATABASE_URL，交给调度器每日运行即可。
+
+## 边界与取舍
+
+- 测试数据全部虚构，不含真实个人信息或企业信息。
+- 因子不计算金额，不直接对外发送，也不替员工做确认。
+- 500 条规模下未加向量索引：顺序扫描已远低于预算，索引留待候选量增长后按数据量再评估。
+- 只用本标准库依赖，不引入向境外发送数据的第三方 SDK。

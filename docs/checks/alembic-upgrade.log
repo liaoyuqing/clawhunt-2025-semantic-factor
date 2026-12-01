@@ -1,0 +1,9 @@
+python.exe : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+At line:4 char:1
++ & 'C:\Users\Administrator\.venvs\hf-bgm\Scripts\python.exe' -m alembi ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (INFO  [alembic....PostgresqlImpl.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_semantic_factor, Create the semantic factor tables.

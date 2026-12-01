@@ -1,0 +1,13 @@
+seed status=miss hash=1f18bb6ae87ca514 computed_at=2026-11-01T09:00:00+00:00 calls=1
+after intro edit status=recomputed
+hash_before=1f18bb6ae87ca514
+hash_after =54d92afa083f7f2f
+hash_changed=True
+computed_at_before=2026-11-01T09:00:00+00:00
+computed_at_after =2026-11-02T09:00:00+00:00
+computed_at_advanced=True
+field_used=company.intro
+field_updated_at=2026-11-02T09:00:00+00:00
+field_updated_at_is_new_stamp=True
+gateway_calls_after_edit=2
+republish_same_text status=unchanged gateway_calls=2

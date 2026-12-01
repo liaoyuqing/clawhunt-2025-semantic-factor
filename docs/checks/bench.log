@@ -1,0 +1,12 @@
+# semantic factor benchmark evidence
+# machine: Microsoft Windows 11 专业版 10.0.26300 / 13th Gen Intel(R) Core(TM) i9-13900HX / cores=24 logical=32 / ram_gb=31.7
+# db: PostgreSQL 16.16 + pgvector 0.8.7 (local tunnel), deterministic stub gateway dim=1536
+# cache: warm (all 500 candidate vectors precomputed before timing; warmup=3 rounds)
+semantic factor benchmark
+candidates=500 results=500
+p50_ms=124.568 p95_ms=145.064 min_ms=91.122 max_ms=166.135
+budget_ms=300 result=PASS
+warm_cache=True warmup=3
+platform=Windows-10-10.0.26300-SP0 python=3.11.9
+stats_json={"budget_ms": 300, "candidates": 500, "max_ms": 166.135, "min_ms": 91.122, "p50_ms": 124.568, "p95_ms": 145.064, "passed": true, "platform": "Windows-10-10.0.26300-SP0", "python": "3.11.9", "repeats": 30, "results": 500, "warm_cache": true, "warmup": 3}
+# exit=0 wall_seconds=20.8
