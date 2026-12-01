@@ -5,7 +5,7 @@ import math
 import pytest
 
 from app.semantic.config import SemanticConfig
-from app.semantic.mapping import score_with_config, similarity_to_score
+from app.semantic.mapping import mapping_branch, score_with_config, similarity_to_score
 
 
 @pytest.mark.parametrize(
@@ -30,6 +30,15 @@ def test_band_is_closed_at_both_ends() -> None:
     assert similarity_to_score(0.30) == 0.0
     assert similarity_to_score(0.85) == 1.0
     assert similarity_to_score(0.849999) < 1.0
+
+
+def test_endpoints_take_the_linear_branch() -> None:
+    # The requirement says "< 0.3 -> 0, > 0.85 -> 1, linear in between", so
+    # 0.30 and 0.85 must be mapped by the linear branch, not by the guards.
+    assert mapping_branch(0.30) == "linear"
+    assert mapping_branch(0.85) == "linear"
+    assert mapping_branch(0.299999) == "below_low"
+    assert mapping_branch(0.850001) == "above_high"
 
 
 def test_score_is_monotonic_across_the_band() -> None:

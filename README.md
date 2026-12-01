@@ -17,7 +17,7 @@
 app/semantic/          因子实现（映射、网关、缓存、事件、补算、打分、关键词、基准）
 app/main.py            FastAPI 入口（/healthz 与 /api/v1/match/semantic/score）
 migrations/            Alembic 迁移（版本 0001_semantic_factor、0002_vector_nullable）
-tests/                 pytest 用例（95 条）
+tests/                 pytest 用例（96 条）
 tools/                 三类证据脚本（映射边界、重算、补算）
 docs/checks/           实测日志（pytest、bench、alembic 与三类证据）
 ```
@@ -63,7 +63,7 @@ python -m pytest -q
 ```
 
 测试库由 SEM_TEST_DATABASE_URL 指定，会话级夹具先删本单五张表（含 alembic_version）再升级到 head，
-每条用例前 TRUNCATE 重置数据。实测结果：**95 passed, 1 warning in 185.41s**，退出码 0，
+每条用例前 TRUNCATE 重置数据。实测结果：**96 passed, 1 warning in 123.53s**，退出码 0，
 日志 `docs/checks/pytest.log`。覆盖映射边界、网关宽度与错误、缓存命中/未命中/重算、事件重算、
 夜间补算、证据结构、pgvector 距离与统一字段、迁移、API、基准与复核队列；其中一条用例在 500 家
 企业中混入 1 家无简介企业，验证补算批处理不中断，因此整套耗时约 3 分钟。
@@ -76,7 +76,7 @@ python -m app.semantic.bench --candidates 500 --repeats 30 --warmup 3
 
 基准先写入 500 条虚构供给条目及其缓存向量（其中 1 条与需求文本完全相同），预热 3 轮后计时 30 轮，
 每轮走真实打分路径：需求向量化一次、单条 SQL 按余弦距离排序、再为返回的 500 条结果生成证据。
-实测 p50 = 132.261 ms、p95 = 166.945 ms、min = 121.366 ms、max = 168.030 ms，预算 300 ms，
+实测 p50 = 130.240 ms、p95 = 161.279 ms、min = 116.186 ms、max = 171.746 ms，预算 300 ms，
 结论 PASS，日志 `docs/checks/bench.log`（含机器信息与热缓存状态）。
 
 ## 证据脚本
@@ -100,8 +100,9 @@ python -m uvicorn app.main:app --port 8000   # 需要 SEM_DATABASE_URL
 
 ## 设计要点
 
-- **映射**：余弦 <= 0.30 记 0，>= 0.85 记 1，中间按 (cos - low) / (high - low) 线性映射并保留 6 位；
-  两端为闭区间，阈值可由 SEM_SIM_LOW / SEM_SIM_HIGH 或构造参数覆盖。
+- **映射**：余弦 < 0.30 记 0，> 0.85 记 1；[0.30, 0.85] 闭区间内按 (cos - low) / (high - low)
+  线性映射并保留 6 位。端点 0.30 与 0.85 走线性分支，值恰为 0 与 1，字面与需求原文一致；
+  阈值可由 SEM_SIM_LOW / SEM_SIM_HIGH 或构造参数覆盖。
 - **缓存**：缓存键为文本哈希、所用字段与模型版本三者；命中只刷新字段更新时间，不调用网关；
   文本或字段变化才重新向量化。企业文本由简介构成，能力卡一句话定位只拼进向量文本，不作为字段名；
   简介为空则不产出该候选（reason=no_text_source），供给条目必须有描述。

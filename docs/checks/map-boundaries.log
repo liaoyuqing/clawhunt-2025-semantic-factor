@@ -1,4 +1,4 @@
-thresholds low=0.30 high=0.85 (closed at both ends: <=low -> 0, >=high -> 1)
+thresholds low=0.30 high=0.85 (strict: < low -> 0, > high -> 1, [low, high] linear)
 cosine | score
 0.000000 | 0.000000
 0.100000 | 0.000000
@@ -10,6 +10,11 @@ cosine | score
 0.850000 | 1.000000
 0.860000 | 1.000000
 1.000000 | 1.000000
+endpoint branch check: < low -> 0, > high -> 1, [low, high] linear
+cos=0.299999 -> 0.000000 branch=below_low
+cos=0.300000 -> 0.000000 branch=linear
+cos=0.850000 -> 1.000000 branch=linear
+cos=0.850001 -> 1.000000 branch=above_high
 custom thresholds low=0.50 high=0.90
 0.499000 | 0.000000
 0.500000 | 0.000000

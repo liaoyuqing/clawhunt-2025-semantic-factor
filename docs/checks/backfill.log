@@ -1,6 +1,6 @@
 plan_backfill count=2 scanned=4 skipped_no_text=1
-plan company=missing reason=missing
 plan company=stale reason=stale
+plan company=missing reason=missing
 run_backfill first={"failed": 0, "recomputed": 2, "scanned": 4, "skipped_no_text": 1, "skipped_stale": 0}
 run_backfill second={"failed": 0, "recomputed": 0, "scanned": 4, "skipped_no_text": 1, "skipped_stale": 0}
 after deleting one cache row plan_backfill count=1 reason=missing

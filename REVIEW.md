@@ -12,7 +12,7 @@
 ## 1. 干净 clone 与安装
 
 ```bash
-git clone <repo> clean && cd clean
+git clone https://github.com/liaoyuqing/clawhunt-2025-semantic-factor clean && cd clean
 python -m pip install -r requirements.txt -r requirements-dev.txt
 ```
 
@@ -33,7 +33,7 @@ python -m alembic upgrade head
 python -m pytest -q
 ```
 
-预期末行：`95 passed, 1 warning in <时间>s`，退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
+预期末行：`96 passed, 1 warning in 123.53s`（干净 clone 约 2 分钟），退出码 0；唯一告警为 starlette 内部的 anyio 别名弃用，与本单代码无关。
 核对 `docs/checks/pytest.log` 末行同口径。
 
 ## 4. 基准
@@ -53,7 +53,7 @@ python -m tools.evidence_recompute
 python -m tools.evidence_backfill
 ```
 
-预期：映射表 0.29 -> 0、0.30 -> 0、0.575 -> 0.5、0.85 -> 1、0.86 -> 1；
+预期：映射表 0.29 -> 0、0.30 -> 0、0.575 -> 0.5、0.85 -> 1、0.86 -> 1，且 0.30/0.85 均落在 linear 分支；
 重算 status=recomputed 且 hash 变化、computed_at 前进、field_updated_at 等于新时间戳，重复发布为 unchanged；
 补算首次 recomputed=2、skipped_no_text=1，第二次 recomputed=0，删除一条缓存后 plan=1、CLI 退出 0。
 三份输出分别与 docs/checks/*.log 一致。
@@ -62,10 +62,10 @@ python -m tools.evidence_backfill
 
 | AC | 判定 | 证据 |
 | --- | --- | --- |
-| 1 映射两端与中点 | 通过：5 个断言点全中，闭区间写明 | docs/checks/map-boundaries.log；tests/test_mapping.py |
+| 1 映射两端与中点 | 通过：5 个断言点全中；0.30/0.85 明确走线性分支 | docs/checks/map-boundaries.log；tests/test_mapping.py |
 | 2 简介变更重算 | 通过：hash、computed_at、field_updated_at 三项均变化 | docs/checks/recompute.log；tests/test_events.py |
 | 3 证据三要素 | 通过：字段名只取两个合法值、UTC 更新时间、1–3 个整词共有关键词，无向量；无文本源给 reason | tests/test_evidence.py；docs/checks/pytest.log |
-| 4 500 候选 < 300 ms | 通过：p50=132.261、p95=166.945 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
+| 4 500 候选 < 300 ms | 通过：p50=130.240、p95=161.279 ms，PASS | docs/checks/bench.log；tests/test_bench.py |
 
 ## 7. 卫生检查
 
